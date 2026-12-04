@@ -2,7 +2,7 @@
 
 ### Turning Surplus Food into Shared Opportunities.
 
-\<p align="center">   \<b>Reducing Food Waste. Fighting Hunger. Building a Sustainable Future.\</b> \</p>
+Reducing Food Waste. Fighting Hunger. Building a Sustainable Future.
 
 ---
 
@@ -181,6 +181,4 @@ This project is intended for educational and social-impact purposes. Licensing d
 
 ---
 
-\<p align="center">
-&#x20; \<b>SharePlate — Every Plate Shared Makes a Difference. ❤️\</b>
-\</p>
+SharePlate — Every Plate Shared Makes a Difference. ❤️
