@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthFrame } from "@/components/auth-frame";
 import { Button, Field, fieldClass } from "@/components/ui";
+import { API_BASE_URL } from "@/lib/api";
 
 const demos = [
   { label: "Restaurant", email: "meera@thegrove.example", href: "/restaurant" },
@@ -13,29 +14,67 @@ const demos = [
   { label: "Admin", email: "admin@shareplate.example", href: "/admin" },
 ];
 
+const roleRoutes: Record<string, string> = {
+  restaurant: "/restaurant",
+  ngo: "/ngo",
+  volunteer: "/volunteer",
+  admin: "/admin",
+};
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setSubmitError("");
     const next: typeof errors = {};
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) next.email = "Enter a valid email address.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = "Enter a valid email address.";
     if (password.length < 8) next.password = "Use at least 8 characters.";
     setErrors(next);
     if (Object.keys(next).length) return;
-    const demo = demos.find((d) => d.email === email.toLowerCase());
-    if (email.toLowerCase().includes("ngo") || email.toLowerCase().includes("kitchen")) router.push("/ngo");
-    else if (email.toLowerCase().includes("volunteer") || email.toLowerCase().includes("kabir")) router.push("/volunteer");
-    else if (email.toLowerCase().includes("admin")) router.push("/admin");
-    else if (demo) router.push(demo.href);
-    else router.push("/restaurant");
+
+    setIsSubmitting(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const message =
+          typeof data?.message === "string" && data.message
+            ? data.message
+            : "Login failed. Please verify your credentials.";
+        setSubmitError(message);
+        return;
+      }
+
+      if (data?.token && typeof window !== "undefined") {
+        localStorage.setItem("shareplate_token", data.token);
+        if (data.user) {
+          localStorage.setItem("shareplate_user", JSON.stringify(data.user));
+        }
+      }
+
+      const targetRoute = roleRoutes[data?.user?.role] || "/";
+      router.push(targetRoute);
+    } catch {
+      setSubmitError("Unable to reach the server. Make sure the backend is running and try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
-    <AuthFrame title="Welcome back." text="Log in to the workspace that matches your role. This prototype routes you from the email you enter.">
+    <AuthFrame title="Welcome back." text="Log in to the workspace that matches your role.">
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Email" error={errors.email}>
           <input className={fieldClass} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@kitchen.example" />
@@ -46,7 +85,14 @@ export default function LoginPage() {
         <div className="flex justify-end">
           <Link href="/forgot-password" className="text-sm text-ink-soft underline">Forgot password</Link>
         </div>
-        <Button type="submit" className="w-full">Log in</Button>
+        {submitError && (
+          <p role="alert" className="text-xs text-danger">
+            {submitError}
+          </p>
+        )}
+        <Button type="submit" className="w-full" disabled={isSubmitting}>
+          {isSubmitting ? "Logging in..." : "Log in"}
+        </Button>
       </form>
       <div className="mt-8">
         <p className="text-xs uppercase tracking-[0.14em] text-ink-soft">Open a demo workspace</p>
@@ -54,6 +100,7 @@ export default function LoginPage() {
           {demos.map((d) => (
             <button
               key={d.label}
+              type="button"
               onClick={() => {
                 setEmail(d.email);
                 setPassword("shareplate");
