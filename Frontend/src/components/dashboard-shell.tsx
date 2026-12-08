@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "./logo";
+import { useAuth } from "@/context/auth-context";
 import { notifications } from "@/lib/data";
 
 export type NavItem = { href: string; label: string; exact?: boolean };
@@ -13,15 +14,18 @@ export function DashboardShell({
   org,
   user,
   nav,
+  onLogout,
   children,
 }: {
   role: "restaurant" | "ngo" | "volunteer" | "admin";
   org: string;
   user: string;
   nav: NavItem[];
+  onLogout?: () => void;
   children: React.ReactNode;
 }) {
   const path = usePathname();
+  const { logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState(false);
   const [profile, setProfile] = useState(false);
@@ -115,7 +119,7 @@ export function DashboardShell({
                 className="flex items-center gap-2 rounded-full border border-line bg-cream py-1 pl-1 pr-3 text-sm"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-pine text-xs text-cream">
-                  {user.slice(0, 1)}
+                  {user.slice(0, 1).toUpperCase() || "?"}
                 </span>
                 <span className="hidden sm:inline">{user}</span>
               </button>
@@ -124,7 +128,16 @@ export function DashboardShell({
                   <p className="px-3 py-2 text-sm font-medium">{user}</p>
                   <p className="px-3 pb-2 text-xs text-ink-soft">{org}</p>
                   <Link href="/" className="block rounded-2xl px-3 py-2 text-sm hover:bg-paper">Public site</Link>
-                  <Link href="/login" className="block rounded-2xl px-3 py-2 text-sm hover:bg-paper">Switch workspace</Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfile(false);
+                      (onLogout ?? logout)();
+                    }}
+                    className="block w-full rounded-2xl px-3 py-2 text-left text-sm text-danger hover:bg-paper"
+                  >
+                    Log out
+                  </button>
                 </div>
               )}
             </div>

@@ -1,5 +1,23 @@
 const mongoose = require("mongoose");
 
+const logMongoError = (error) => {
+    console.error(`MongoDB connection failed [${error.name}]: ${error.message}`);
+
+    if (error.code) {
+        console.error(`Error code: ${error.code}`);
+    }
+
+    if (error.reason?.servers) {
+        for (const [address, description] of error.reason.servers.entries()) {
+            const srvErr = description?.error;
+            if (srvErr) {
+                const cause = srvErr.cause ? ` (cause: ${srvErr.cause.code || srvErr.cause.name}: ${srvErr.cause.message})` : "";
+                console.error(`  Server ${address}: ${srvErr.name}${srvErr.code ? ` [${srvErr.code}]` : ""} - ${srvErr.message}${cause}`);
+            }
+        }
+    }
+};
+
 const connectDB = async () => {
     const mongoUri = process.env.MONGO_URI;
 
@@ -9,31 +27,32 @@ const connectDB = async () => {
     }
 
     try {
-        // Force IPv4 so DNS64/NAT64 networks do not route TLS over un-whitelisted IPv6 paths.
         const conn = await mongoose.connect(mongoUri, {
-            family: 4,
-            serverSelectionTimeoutMS: 10000
+            serverSelectionTimeoutMS: 8000
         });
 
         console.log(`MongoDB connected successfully! (${conn.connection.host})`);
-    } catch (error) {
-        console.error(`MongoDB connection failed [${error.name}]: ${error.message}`);
+        return conn;
+    } catch (primaryError) {
+        // Fallback to IPv4 when default IPv6/NAT64 path is rejected by Atlas whitelist or ISP routing.
+        await mongoose.disconnect().catch(() => {});
 
-        if (error.code) {
-            console.error(`Error code: ${error.code}`);
-        }
+        try {
+            const conn = await mongoose.connect(mongoUri, {
+                family: 4,
+                serverSelectionTimeoutMS: 8000
+            });
 
-        if (error.reason?.servers) {
-            for (const [address, description] of error.reason.servers.entries()) {
-                const srvErr = description?.error;
-                if (srvErr) {
-                    const cause = srvErr.cause ? ` (cause: ${srvErr.cause.code || srvErr.cause.name}: ${srvErr.cause.message})` : "";
-                    console.error(`  Server ${address}: ${srvErr.name}${srvErr.code ? ` [${srvErr.code}]` : ""} - ${srvErr.message}${cause}`);
-                }
+            console.log(`MongoDB connected successfully via IPv4! (${conn.connection.host})`);
+            return conn;
+        } catch (fallbackError) {
+            logMongoError(primaryError);
+            if (fallbackError.message !== primaryError.message) {
+                console.error("IPv4 fallback also failed:");
+                logMongoError(fallbackError);
             }
+            process.exit(1);
         }
-
-        process.exit(1);
     }
 };
 

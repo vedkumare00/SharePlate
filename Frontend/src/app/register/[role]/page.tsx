@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { AuthFrame } from "@/components/auth-frame";
 import { Button, Field, fieldClass } from "@/components/ui";
-import { API_BASE_URL } from "@/lib/api";
+import { useAuth } from "@/context/auth-context";
+import { ApiError, apiFetch, getDashboardPath, type AuthResponse } from "@/lib/api";
 
 const copy = {
   restaurant: {
@@ -94,6 +95,8 @@ function buildRegistrationPayload(
 
 export default function RoleRegisterPage() {
   const params = useParams<{ role: string }>();
+  const router = useRouter();
+  const { user, isLoading, loginWithToken } = useAuth();
   const role = params.role as RoleKey;
   const config = copy[role];
   const [values, setValues] = useState<Record<string, string>>({});
@@ -102,7 +105,12 @@ export default function RoleRegisterPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading && user) {
+      router.replace(getDashboardPath(user.role));
+    }
+  }, [isLoading, user, router]);
 
   if (!config) {
     return (
@@ -127,40 +135,32 @@ export default function RoleRegisterPage() {
     setIsSubmitting(true);
     try {
       const payload = buildRegistrationPayload(role, values, email.trim(), password);
-      const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
+      const data = await apiFetch<AuthResponse>("/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        auth: false,
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json().catch(() => ({}));
+      if (!data?.token || !data?.user) {
+        setSubmitError("Registration failed. Invalid server response.");
+        return;
+      }
 
-      if (!response.ok) {
-        const message =
-          typeof data?.message === "string" && data.message
-            ? data.message
-            : "Registration failed. Please check your details and try again.";
-
-        if (response.status === 409 || message.toLowerCase().includes("email")) {
+      loginWithToken(data.token, data.user);
+      router.push(getDashboardPath(data.user.role));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const message = err.message || "Registration failed. Please check your details and try again.";
+        if (err.status === 409 || message.toLowerCase().includes("email")) {
           setErrors((prev) => ({ ...prev, email: message }));
         } else if (message.toLowerCase().includes("password")) {
           setErrors((prev) => ({ ...prev, password: message }));
         } else {
           setSubmitError(message);
         }
-        return;
+      } else {
+        setSubmitError("Unable to reach the server. Make sure the backend is running and try again.");
       }
-
-      if (data?.token && typeof window !== "undefined") {
-        localStorage.setItem("shareplate_token", data.token);
-        if (data.user) {
-          localStorage.setItem("shareplate_user", JSON.stringify(data.user));
-        }
-      }
-
-      setDone(true);
-    } catch {
-      setSubmitError("Unable to reach the server. Make sure the backend is running and try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -168,47 +168,35 @@ export default function RoleRegisterPage() {
 
   return (
     <AuthFrame title={config.title} text={config.text}>
-      {done ? (
-        <div className="rounded-3xl bg-mist p-5">
-          <p className="font-display text-3xl">You are on the list.</p>
-          <p className="mt-2 text-sm text-pine">
-            Your account has been created. Open the workspace to continue as this role.
-          </p>
-          <Link href={config.next} className="mt-4 inline-block rounded-full bg-persimmon px-4 py-2 text-sm text-cream">
-            Open workspace
-          </Link>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="space-y-4" noValidate>
-          {config.fields.map(([key, label, placeholder]) => (
-            <Field key={key} label={label} error={errors[key]}>
-              <input
-                className={fieldClass}
-                placeholder={placeholder}
-                value={values[key] ?? ""}
-                onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
-              />
-            </Field>
-          ))}
-          <Field label="Email" error={errors.email}>
-            <input className={fieldClass} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@organisation.example" />
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        {config.fields.map(([key, label, placeholder]) => (
+          <Field key={key} label={label} error={errors[key]}>
+            <input
+              className={fieldClass}
+              placeholder={placeholder}
+              value={values[key] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
+            />
           </Field>
-          <Field label="Password" error={errors.password}>
-            <input type="password" className={fieldClass} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" />
-          </Field>
-          {submitError && (
-            <p role="alert" className="text-xs text-danger">
-              {submitError}
-            </p>
-          )}
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
-            {isSubmitting ? "Creating account..." : "Create account"}
-          </Button>
-          <p className="text-center text-sm text-ink-soft">
-            <Link href="/register" className="underline">Choose a different role</Link>
+        ))}
+        <Field label="Email" error={errors.email}>
+          <input className={fieldClass} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@organisation.example" />
+        </Field>
+        <Field label="Password" error={errors.password}>
+          <input type="password" className={fieldClass} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" />
+        </Field>
+        {submitError && (
+          <p role="alert" className="text-xs text-danger">
+            {submitError}
           </p>
-        </form>
-      )}
+        )}
+        <Button type="submit" className="w-full" disabled={isSubmitting}>
+          {isSubmitting ? "Creating account..." : "Create account"}
+        </Button>
+        <p className="text-center text-sm text-ink-soft">
+          <Link href="/register" className="underline">Choose a different role</Link>
+        </p>
+      </form>
     </AuthFrame>
   );
 }

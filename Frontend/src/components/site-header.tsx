@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Logo } from "./logo";
+import { useAuth } from "@/context/auth-context";
+import { getDashboardPath } from "@/lib/api";
 
 const links = [
   { href: "/how-it-works", label: "How it works" },
@@ -13,6 +15,7 @@ const links = [
 
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
   return (
     <header className="sticky top-0 z-40 border-b border-line/80 bg-paper/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
@@ -25,12 +28,29 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="hidden items-center gap-2 md:flex">
-          <Link href="/login" className="rounded-full px-4 py-2 text-sm hover:bg-ink/5">
-            Log in
-          </Link>
-          <Link href="/register" className="rounded-full bg-persimmon px-4 py-2 text-sm text-cream hover:bg-persimmon-deep">
-            Donate surplus food
-          </Link>
+          {!isLoading && isAuthenticated && user ? (
+            <>
+              <Link href={getDashboardPath(user.role)} className="rounded-full bg-pine px-4 py-2 text-sm text-cream hover:bg-pine-mid">
+                Open workspace
+              </Link>
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="rounded-full px-4 py-2 text-sm hover:bg-ink/5"
+              >
+                Log out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link href="/login" className="rounded-full px-4 py-2 text-sm hover:bg-ink/5">
+                Log in
+              </Link>
+              <Link href="/register" className="rounded-full bg-persimmon px-4 py-2 text-sm text-cream hover:bg-persimmon-deep">
+                Donate surplus food
+              </Link>
+            </>
+          )}
         </div>
         <button
           className="rounded-full border border-line px-3 py-1.5 text-sm md:hidden"
@@ -48,10 +68,34 @@ export function SiteHeader() {
                 {l.label}
               </Link>
             ))}
-            <Link href="/login" onClick={() => setOpen(false)}>Log in</Link>
-            <Link href="/register" className="rounded-full bg-persimmon px-4 py-2 text-center text-cream" onClick={() => setOpen(false)}>
-              Donate surplus food
-            </Link>
+            {!isLoading && isAuthenticated && user ? (
+              <>
+                <Link
+                  href={getDashboardPath(user.role)}
+                  className="rounded-full bg-pine px-4 py-2 text-center text-cream"
+                  onClick={() => setOpen(false)}
+                >
+                  Open workspace
+                </Link>
+                <button
+                  type="button"
+                  className="rounded-full border border-line px-4 py-2 text-center"
+                  onClick={() => {
+                    setOpen(false);
+                    logout();
+                  }}
+                >
+                  Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link href="/login" onClick={() => setOpen(false)}>Log in</Link>
+                <Link href="/register" className="rounded-full bg-persimmon px-4 py-2 text-center text-cream" onClick={() => setOpen(false)}>
+                  Donate surplus food
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}
