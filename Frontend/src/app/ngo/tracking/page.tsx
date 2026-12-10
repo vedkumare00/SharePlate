@@ -1,58 +1,208 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { donations } from "@/lib/data";
 import { PageHead } from "@/components/dashboard-shell";
-import { Badge } from "@/components/ui";
+import { Badge, Button, EmptyState, SkeletonCards, Toast } from "@/components/ui";
+import { ApiError, apiFetch } from "@/lib/api";
+import {
+  formatDateTime,
+  getDisplayParty,
+  type DonationListResponse,
+  type DonationRecord,
+  type DonationSingleResponse,
+} from "@/lib/donations";
 
-const stages = [
-  { id: "pending", label: "Pending claims", match: ["Pending"] },
-  { id: "approved", label: "Approved", match: ["Claimed"] },
-  { id: "pickup", label: "Pickup scheduling", match: ["Claimed"] },
-  { id: "active", label: "Active collections", match: ["Claimed"] },
-  { id: "completed", label: "Completed", match: ["Completed"] },
-  { id: "history", label: "History", match: ["Completed", "Expired"] },
-] as const;
+const stages = ["All", "Accepted", "Collected"] as const;
 
 export default function TrackingPage() {
-  const [stage, setStage] = useState<(typeof stages)[number]["id"]>("pending");
-  const current = stages.find((s) => s.id === stage)!;
-  const rows = donations.filter((d) => (current.match as readonly string[]).includes(d.status));
+  const [stage, setStage] = useState<(typeof stages)[number]>("All");
+  const [donations, setDonations] = useState<DonationRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [collectingId, setCollectingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [toast, setToast] = useState<string | null>(null);
+
+  const loadAccepted = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await apiFetch<DonationListResponse>("/api/donations/accepted");
+      setDonations(res.donations || []);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to load your accepted donations.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAccepted();
+  }, [loadAccepted]);
+
+  const rows = useMemo(() => {
+    if (stage === "All") return donations;
+    return donations.filter((d) => d.status === stage);
+  }, [donations, stage]);
+
+  async function handleMarkCollected(id: string) {
+    setCollectingId(id);
+    setActionError("");
+    try {
+      const res = await apiFetch<DonationSingleResponse>(
+        `/api/donations/${id}/collect`,
+        { method: "PATCH" },
+      );
+      setDonations((prev) =>
+        prev.map((item) => (item._id === id ? res.donation : item)),
+      );
+      setToast(res.message || "Donation marked as collected.");
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to mark donation as collected.",
+      );
+    } finally {
+      setCollectingId(null);
+    }
+  }
 
   return (
     <div>
       <PageHead
         kicker="Tracking"
         title="From claim to the kitchen door."
-        text="Pending requests, approved donations, scheduled pickups, active collections, and the history you can show a funder."
+        text="Monitor donations claimed by your organisation and confirm collection once food is picked up."
       />
+
       <div className="flex gap-2 overflow-auto scrollbar-thin">
         {stages.map((s) => (
-          <button key={s.id} onClick={() => setStage(s.id)} className={`whitespace-nowrap rounded-full px-4 py-2 text-sm ${stage === s.id ? "bg-pine text-cream" : "border border-line bg-cream"}`}>
-            {s.label}
+          <button
+            key={s}
+            onClick={() => setStage(s)}
+            className={`whitespace-nowrap rounded-full px-4 py-2 text-sm ${
+              stage === s ? "bg-pine text-cream" : "border border-line bg-cream"
+            }`}
+          >
+            {s}
           </button>
         ))}
       </div>
-      <div className="mt-5 space-y-3">
-        {rows.map((d) => (
-          <article key={d.id + stage} className="grid gap-4 rounded-[2rem] border border-line bg-cream p-4 md:grid-cols-[120px_1fr_auto] md:items-center">
-            <img src={d.image} alt="" className="h-24 w-full rounded-2xl object-cover md:w-28" />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-2xl leading-none">{d.name}</h3>
-                <Badge>{d.status}</Badge>
-              </div>
-              <p className="mt-2 text-sm text-ink-soft">{d.donor} · {d.address}</p>
-              <p className="text-sm">Collect by {d.deadline} · {d.quantity}</p>
-              {stage === "pickup" && <p className="mt-1 text-sm">Suggested window: today, 6:00–6:40 PM · Volunteer Kabir Menon</p>}
-              {stage === "active" && <p className="mt-1 text-sm">Collector is en route from {d.area}.</p>}
-            </div>
-            <Link href={`/ngo/donations/${d.id}`} className="rounded-full border border-line px-4 py-2 text-center text-sm">Open</Link>
-          </article>
-        ))}
-        {rows.length === 0 && <p className="text-sm text-ink-soft">Nothing in this stage right now.</p>}
-      </div>
+
+      {actionError && (
+        <p role="alert" className="mt-4 text-sm text-danger">
+          {actionError}
+        </p>
+      )}
+
+      {loading && (
+        <div className="mt-6">
+          <SkeletonCards />
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="mt-6 rounded-[2rem] border border-danger/30 bg-cream p-6 text-sm text-danger">
+          <p>{error}</p>
+          <Button variant="secondary" className="mt-4" onClick={loadAccepted}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {!loading && !error && rows.length === 0 && (
+        <div className="mt-6">
+          <EmptyState
+            title={
+              donations.length === 0
+                ? "No claimed donations yet"
+                : `No ${stage.toLowerCase()} donations`
+            }
+            body={
+              donations.length === 0
+                ? "Browse available surplus food on Discover and claim a listing for your kitchen."
+                : "Try switching tabs to view your other claimed donations."
+            }
+            action={
+              donations.length === 0 ? (
+                <Button href="/ngo/discover">Discover food</Button>
+              ) : (
+                <Button variant="secondary" onClick={() => setStage("All")}>
+                  Show all
+                </Button>
+              )
+            }
+          />
+        </div>
+      )}
+
+      {!loading && !error && rows.length > 0 && (
+        <div className="mt-5 space-y-3">
+          {rows.map((d) => {
+            const restaurant = getDisplayParty(d.restaurant);
+            return (
+              <article
+                key={d._id}
+                className="grid gap-4 rounded-[2rem] border border-line bg-cream p-4 md:grid-cols-[120px_1fr_auto] md:items-center"
+              >
+                <img
+                  src={d.imageUrl || "/placeholder-food.svg"}
+                  alt={d.foodName}
+                  className="h-24 w-full rounded-2xl object-cover md:w-28"
+                />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-2xl leading-none">
+                      {d.foodName}
+                    </h3>
+                    <Badge>{d.status}</Badge>
+                  </div>
+                  <p className="mt-2 text-sm text-ink-soft">
+                    {restaurant?.name || "Restaurant"}
+                    {restaurant?.phone ? ` (${restaurant.phone})` : ""} ·{" "}
+                    {d.pickupAddress}
+                  </p>
+                  <p className="text-sm">
+                    Pickup: {d.pickupTime} · Expires {formatDateTime(d.expiresAt)} ·{" "}
+                    {d.quantity} {d.unit}
+                  </p>
+                  {d.collectedAt && (
+                    <p className="mt-1 text-xs text-ink-soft">
+                      Collected on {formatDateTime(d.collectedAt)}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {d.status === "Accepted" && (
+                    <Button
+                      variant="pine"
+                      disabled={collectingId === d._id}
+                      onClick={() => handleMarkCollected(d._id)}
+                    >
+                      {collectingId === d._id ? "Updating..." : "Mark collected"}
+                    </Button>
+                  )}
+                  <Link
+                    href={`/ngo/donations/${d._id}`}
+                    className="rounded-full border border-line px-4 py-2 text-center text-sm"
+                  >
+                    Open
+                  </Link>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <Toast message={toast} onDone={() => setToast(null)} />
     </div>
   );
 }

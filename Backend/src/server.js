@@ -20,14 +20,9 @@ app.use(express.urlencoded({
     limit: "10mb"
 }));
 
-// Request logger
+// Concise request logger (never log request bodies, images, or credentials)
 app.use((req, res, next) => {
-    console.log("\n========== NEW REQUEST ==========");
-    console.log("Method:", req.method);
-    console.log("URL:", req.originalUrl);
-    console.log("Body received successfully");
-    console.log("================================");
-
+    console.log(`${req.method} ${req.originalUrl}`);
     next();
 });
 
@@ -70,10 +65,7 @@ const startServer = async () => {
         // ===============================
 
         app.use((err, req, res, next) => {
-            console.error("\n========== SERVER ERROR ==========");
-            console.error("Error name:", err.name);
-            console.error("Error message:", err.message);
-            console.error("Error stack:", err.stack);
+            console.error("Server error:", err.name, err.message);
 
             if (
                 err instanceof SyntaxError &&
@@ -86,16 +78,17 @@ const startServer = async () => {
                 });
             }
 
-            if (err.status === 413) {
+            if (err.status === 413 || err.type === "entity.too.large") {
                 return res.status(413).json({
                     success: false,
                     message: "Uploaded data is too large. Please use a smaller image."
                 });
             }
 
+            const isProd = process.env.NODE_ENV === "production";
             return res.status(err.status || 500).json({
                 success: false,
-                message: err.message || "Internal server error"
+                message: isProd ? "Internal server error" : (err.message || "Internal server error")
             });
         });
 

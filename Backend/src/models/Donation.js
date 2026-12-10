@@ -1,5 +1,17 @@
-
 const mongoose = require("mongoose");
+
+const DONATION_CATEGORIES = [
+    "Cooked Food",
+    "Bakery",
+    "Fruits",
+    "Vegetables",
+    "Packaged Food",
+    "Other"
+];
+
+const DONATION_UNITS = ["kg", "grams", "litres", "packets", "plates"];
+
+const DONATION_STATUSES = ["Available", "Accepted", "Collected", "Cancelled"];
 
 const donationSchema = new mongoose.Schema(
     {
@@ -7,7 +19,8 @@ const donationSchema = new mongoose.Schema(
         restaurant: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
-            required: true
+            required: true,
+            index: true
         },
 
         // Food information
@@ -19,20 +32,14 @@ const donationSchema = new mongoose.Schema(
 
         category: {
             type: String,
-            enum: [
-                "Cooked Food",
-                "Bakery",
-                "Fruits",
-                "Vegetables",
-                "Packaged Food",
-                "Other"
-            ],
+            enum: DONATION_CATEGORIES,
             required: true
         },
 
         description: {
             type: String,
-            trim: true
+            trim: true,
+            default: ""
         },
 
         quantity: {
@@ -43,7 +50,7 @@ const donationSchema = new mongoose.Schema(
 
         unit: {
             type: String,
-            enum: ["kg", "grams", "litres", "packets", "plates"],
+            enum: DONATION_UNITS,
             required: true
         },
 
@@ -66,7 +73,8 @@ const donationSchema = new mongoose.Schema(
 
         pickupTime: {
             type: String,
-            required: true
+            required: true,
+            trim: true
         },
 
         imageUrl: {
@@ -74,20 +82,53 @@ const donationSchema = new mongoose.Schema(
             default: ""
         },
 
+        allergens: {
+            type: [String],
+            default: []
+        },
+
+        storageInstructions: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+
+        specialInstructions: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+
         // NGO acceptance details
         status: {
             type: String,
-            enum: ["Available", "Accepted", "Collected", "Cancelled"],
-            default: "Available"
+            enum: DONATION_STATUSES,
+            default: "Available",
+            index: true
         },
 
         acceptedBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
             default: null
+        },
+
+        acceptedAt: {
+            type: Date,
+            default: null
+        },
+
+        collectedAt: {
+            type: Date,
+            default: null
         }
     },
     { timestamps: true }
 );
 
-module.exports = mongoose.model("Donation", donationSchema);
+const Donation = mongoose.model("Donation", donationSchema);
+Donation.CATEGORIES = DONATION_CATEGORIES;
+Donation.UNITS = DONATION_UNITS;
+Donation.STATUSES = DONATION_STATUSES;
+
+module.exports = Donation;

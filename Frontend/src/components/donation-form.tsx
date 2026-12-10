@@ -1,41 +1,42 @@
-
 "use client";
 
 import { useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/context/auth-context";
+import { ApiError, apiFetch } from "@/lib/api";
+import {
+  DONATION_CATEGORIES,
+  DONATION_UNITS,
+  toDateTimeLocalValue,
+  type DonationRecord,
+  type DonationSingleResponse,
+} from "@/lib/donations";
 import { Button, Field, fieldClass } from "./ui";
 
-const foodCategories = [
-  "Cooked Food",
-  "Bakery",
-  "Fruits",
-  "Vegetables",
-  "Packaged Food",
-  "Other",
-];
+export function DonationForm({ initial }: { initial?: DonationRecord }) {
+  const router = useRouter();
+  const { user } = useAuth();
+  const isEdit = Boolean(initial);
 
-const units = ["kg", "grams", "litres", "packets", "plates"];
-
-export function DonationForm() {
-  const [images, setImages] = useState<string[]>([]);
+  const [imageUrl, setImageUrl] = useState<string>(initial?.imageUrl ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
+  const [savedDonation, setSavedDonation] = useState<DonationRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState("");
 
   const [form, setForm] = useState({
-    name: "",
-    category: "Cooked Food",
-    description: "",
-    quantity: "",
-    unit: "plates",
-    prepared: "",
-    expiry: "",
-    deadline: "",
-    storage: "",
-    allergens: "",
-    address: "",
-    instructions: "",
+    name: initial?.foodName ?? "",
+    category: initial?.category ?? DONATION_CATEGORIES[0],
+    description: initial?.description ?? "",
+    quantity: initial ? String(initial.quantity) : "",
+    unit: initial?.unit ?? "plates",
+    prepared: toDateTimeLocalValue(initial?.preparedAt),
+    expiry: toDateTimeLocalValue(initial?.expiresAt),
+    deadline: initial?.pickupTime ?? "",
+    storage: initial?.storageInstructions ?? "",
+    allergens: initial?.allergens?.join(", ") ?? "",
+    address: initial?.pickupAddress ?? user?.address ?? "",
+    instructions: initial?.specialInstructions ?? "",
   });
 
   function set<K extends keyof typeof form>(key: K, value: string) {
@@ -47,98 +48,119 @@ export function DonationForm() {
     setApiError("");
 
     const next: Record<string, string> = {};
+    const now = new Date();
 
     if (!form.name.trim()) next.name = "Food name is required.";
     if (!form.description.trim()) next.description = "Description is required.";
-    if (!form.quantity || Number(form.quantity) <= 0) {
-      next.quantity = "Enter a valid quantity.";
+    if (!form.quantity || Number(form.quantity) < 1 || !Number.isFinite(Number(form.quantity))) {
+      next.quantity = "Quantity must be at least 1.";
     }
     if (!form.prepared) next.prepared = "Preparation date and time are required.";
     if (!form.expiry) next.expiry = "Expiry date and time are required.";
     if (!form.deadline.trim()) next.deadline = "Pickup time is required.";
     if (!form.address.trim()) next.address = "Pickup address is required.";
 
+    const prepDate = form.prepared ? new Date(form.prepared) : null;
+    const expDate = form.expiry ? new Date(form.expiry) : null;
+
+    if (prepDate && !Number.isNaN(prepDate.getTime()) && prepDate > now) {
+      next.prepared = "Preparation date cannot be in the future.";
+    }
+
+    if (expDate && !Number.isNaN(expDate.getTime()) && expDate <= now) {
+      next.expiry = "Expiry date must be in the future.";
+    }
+
     if (
-      form.prepared &&
-      form.expiry &&
-      new Date(form.expiry) <= new Date(form.prepared)
+      prepDate &&
+      expDate &&
+      !Number.isNaN(prepDate.getTime()) &&
+      !Number.isNaN(expDate.getTime()) &&
+      expDate <= prepDate
     ) {
       next.expiry = "Expiry must be after preparation.";
     }
 
     setErrors(next);
-
     if (Object.keys(next).length > 0) return;
 
-    void createDonation();
+    void saveDonation();
   }
 
-  async function createDonation() {
+  async function saveDonation() {
     setLoading(true);
 
     try {
-      const result = await apiFetch<{
-        success: boolean;
-        message: string;
-        donation: unknown;
-      }>("/api/donations", {
-        method: "POST",
-        body: JSON.stringify({
-          foodName: form.name.trim(),
-          category: form.category,
-          description: form.description.trim(),
-          quantity: Number(form.quantity),
-          unit: form.unit,
-          preparedAt: new Date(form.prepared).toISOString(),
-          expiresAt: new Date(form.expiry).toISOString(),
-          pickupAddress: form.address.trim(),
-          pickupTime: form.deadline.trim(),
-          imageUrl: images[0] || "",
-        }),
+      const allergensList = form.allergens
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+      const payload = {
+        foodName: form.name.trim(),
+        category: form.category,
+        description: form.description.trim(),
+        quantity: Number(form.quantity),
+        unit: form.unit,
+        preparedAt: new Date(form.prepared).toISOString(),
+        expiresAt: new Date(form.expiry).toISOString(),
+        pickupAddress: form.address.trim(),
+        pickupTime: form.deadline.trim(),
+        allergens: allergensList,
+        storageInstructions: form.storage.trim(),
+        specialInstructions: form.instructions.trim(),
+        imageUrl,
+      };
+
+      const path = isEdit && initial ? `/api/donations/${initial._id}` : "/api/donations";
+      const method = isEdit ? "PATCH" : "POST";
+
+      const result = await apiFetch<DonationSingleResponse>(path, {
+        method,
+        body: JSON.stringify(payload),
       });
 
-      if (result.success) {
-        setSaved(true);
+      if (result.success && result.donation) {
+        setSavedDonation(result.donation);
+        router.refresh();
       } else {
-        setApiError(result.message || "Could not create donation.");
+        setApiError(result.message || "Could not save donation.");
       }
     } catch (error) {
       setApiError(
-        error instanceof Error
+        error instanceof ApiError
           ? error.message
-          : "Something went wrong while publishing."
+          : "Something went wrong while saving your donation.",
       );
     } finally {
       setLoading(false);
     }
   }
 
-  if (saved) {
+  if (savedDonation) {
     return (
       <div className="rounded-[2rem] bg-mist p-8">
         <p className="text-xs uppercase tracking-[0.16em] text-pine">
-          Donation published successfully
+          {isEdit ? "Donation updated successfully" : "Donation published successfully"}
         </p>
         <h2 className="mt-2 font-display text-4xl">
-          {form.name} is listed!
+          {savedDonation.foodName} is {isEdit ? "updated" : "listed"}.
         </h2>
         <p className="mt-2 max-w-lg text-sm text-pine">
-          Your donation has been submitted to SharePlate. NGOs can now view
-          it if they are logged in.
+          {savedDonation.quantity} {savedDonation.unit} · pickup window: {savedDonation.pickupTime}.
         </p>
-        <Button href="/restaurant/donations" className="mt-5">
-          Go to donations
-        </Button>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button href="/restaurant/donations">Go to donations</Button>
+          <Button href={`/restaurant/donations/${savedDonation._id}`} variant="pine">
+            View details
+          </Button>
+        </div>
       </div>
     );
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="grid gap-4 lg:grid-cols-2"
-      noValidate
-    >
+    <form onSubmit={submit} className="grid gap-4 lg:grid-cols-2" noValidate>
       <Field label="Food name" error={errors.name}>
         <input
           className={fieldClass}
@@ -154,7 +176,7 @@ export function DonationForm() {
           value={form.category}
           onChange={(e) => set("category", e.target.value)}
         >
-          {foodCategories.map((category) => (
+          {DONATION_CATEGORIES.map((category) => (
             <option key={category} value={category}>
               {category}
             </option>
@@ -187,14 +209,16 @@ export function DonationForm() {
               value={form.unit}
               onChange={(e) => set("unit", e.target.value)}
             >
-              {units.map((unit) => (
-                <option key={unit}>{unit}</option>
+              {DONATION_UNITS.map((unit) => (
+                <option key={unit} value={unit}>
+                  {unit}
+                </option>
               ))}
             </select>
           </div>
         </Field>
 
-        <Field label="Food image" hint="Choose one JPG or PNG image">
+        <Field label="Food image" hint="Optional · JPG, PNG, or WEBP under 2 MB">
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
@@ -211,19 +235,28 @@ export function DonationForm() {
 
               const reader = new FileReader();
               reader.onload = () => {
-                setImages([String(reader.result)]);
+                setImageUrl(String(reader.result));
                 setApiError("");
               };
               reader.readAsDataURL(file);
             }}
           />
 
-          {images.length > 0 && (
-            <img
-              src={images[0]}
-              alt="Donation preview"
-              className="mt-2 h-24 w-24 rounded-xl object-cover"
-            />
+          {imageUrl && (
+            <div className="mt-2 flex items-center gap-3">
+              <img
+                src={imageUrl}
+                alt="Donation preview"
+                className="h-20 w-20 rounded-xl border border-line object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => setImageUrl("")}
+                className="text-xs text-danger underline"
+              >
+                Remove image
+              </button>
+            </div>
           )}
         </Field>
       </div>
@@ -294,15 +327,26 @@ export function DonationForm() {
       </div>
 
       {apiError && (
-        <p className="text-sm text-red-600 lg:col-span-2">
+        <p role="alert" className="text-sm text-danger lg:col-span-2">
           {apiError}
         </p>
       )}
 
-      <div className="lg:col-span-2">
+      <div className="flex flex-wrap gap-2 lg:col-span-2">
         <Button type="submit" disabled={loading}>
-          {loading ? "Publishing..." : "Publish donation"}
+          {loading
+            ? isEdit
+              ? "Saving changes..."
+              : "Publishing..."
+            : isEdit
+              ? "Save changes"
+              : "Publish donation"}
         </Button>
+        {isEdit && initial && (
+          <Button href={`/restaurant/donations/${initial._id}`} variant="ghost">
+            Back to details
+          </Button>
+        )}
       </div>
     </form>
   );

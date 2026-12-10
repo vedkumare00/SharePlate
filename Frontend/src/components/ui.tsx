@@ -46,6 +46,8 @@ const badgeTone: Record<string, string> = {
   Pending: "bg-saffron/20 text-[#8a5b10]",
   Claimed: "bg-pine text-cream",
   Completed: "bg-ink text-cream",
+  Collected: "bg-ink text-cream",
+  Cancelled: "bg-[#f4d6d2] text-danger",
   Expired: "bg-[#f4d6d2] text-danger",
   Declined: "bg-[#f4d6d2] text-danger",
   Verified: "bg-mist text-pine-mid",

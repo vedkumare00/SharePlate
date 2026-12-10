@@ -5,7 +5,12 @@ const {
     createDonation,
     getAvailableDonations,
     getMyDonations,
-    acceptDonation
+    getAcceptedDonations,
+    getDonationById,
+    updateDonation,
+    acceptDonation,
+    cancelDonation,
+    collectDonation
 } = require("../controllers/donationController");
 
 const {
@@ -13,36 +18,17 @@ const {
     authorizeRoles
 } = require("../middleware/authMiddleware");
 
-// Restaurant creates a donation
-router.post(
-    "/",
-    protect,
-    authorizeRoles("restaurant"),
-    createDonation
-);
+// Static routes must precede /:id
+router.post("/", protect, authorizeRoles("restaurant"), createDonation);
+router.get("/my-donations", protect, authorizeRoles("restaurant"), getMyDonations);
+router.get("/available", protect, authorizeRoles("ngo"), getAvailableDonations);
+router.get("/accepted", protect, authorizeRoles("ngo"), getAcceptedDonations);
 
-// NGO views available donations
-router.get(
-    "/available",
-    protect,
-    authorizeRoles("ngo"),
-    getAvailableDonations
-);
-
-// Restaurant views its own donations
-router.get(
-    "/my-donations",
-    protect,
-    authorizeRoles("restaurant"),
-    getMyDonations
-);
-
-// NGO accepts a donation
-router.patch(
-    "/:id/accept",
-    protect,
-    authorizeRoles("ngo"),
-    acceptDonation
-);
+// Parameterized routes
+router.get("/:id", protect, authorizeRoles("restaurant", "ngo"), getDonationById);
+router.patch("/:id", protect, authorizeRoles("restaurant"), updateDonation);
+router.patch("/:id/accept", protect, authorizeRoles("ngo"), acceptDonation);
+router.patch("/:id/cancel", protect, authorizeRoles("restaurant"), cancelDonation);
+router.patch("/:id/collect", protect, authorizeRoles("ngo"), collectDonation);
 
 module.exports = router;
