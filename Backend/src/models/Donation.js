@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const DONATION_CATEGORIES = [
@@ -11,11 +12,17 @@ const DONATION_CATEGORIES = [
 
 const DONATION_UNITS = ["kg", "grams", "litres", "packets", "plates"];
 
-const DONATION_STATUSES = ["Available", "Accepted", "Collected", "Cancelled"];
+const DONATION_STATUSES = [
+    "Available",
+    "Accepted",
+    "Assigned",
+    "Collected",
+    "Delivered",
+    "Cancelled"
+];
 
 const donationSchema = new mongoose.Schema(
     {
-        // Restaurant that creates the donation
         restaurant: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
@@ -23,7 +30,6 @@ const donationSchema = new mongoose.Schema(
             index: true
         },
 
-        // Food information
         foodName: {
             type: String,
             required: true,
@@ -54,7 +60,6 @@ const donationSchema = new mongoose.Schema(
             required: true
         },
 
-        // Food safety and pickup details
         preparedAt: {
             type: Date,
             required: true
@@ -82,6 +87,7 @@ const donationSchema = new mongoose.Schema(
             default: ""
         },
 
+        // Food safety information
         allergens: {
             type: [String],
             default: []
@@ -99,7 +105,7 @@ const donationSchema = new mongoose.Schema(
             default: ""
         },
 
-        // NGO acceptance details
+        // Donation and delivery status
         status: {
             type: String,
             enum: DONATION_STATUSES,
@@ -107,6 +113,7 @@ const donationSchema = new mongoose.Schema(
             index: true
         },
 
+        // NGO acceptance details
         acceptedBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
@@ -118,7 +125,30 @@ const donationSchema = new mongoose.Schema(
             default: null
         },
 
+        // Volunteer assignment
+        assignedVolunteer: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null
+        },
+
+        assignedAt: {
+            type: Date,
+            default: null
+        },
+
+        // Collection and delivery timestamps
         collectedAt: {
+            type: Date,
+            default: null
+        },
+
+        pickedUpAt: {
+            type: Date,
+            default: null
+        },
+
+        deliveredAt: {
             type: Date,
             default: null
         }
@@ -127,6 +157,7 @@ const donationSchema = new mongoose.Schema(
 );
 
 const Donation = mongoose.model("Donation", donationSchema);
+
 Donation.CATEGORIES = DONATION_CATEGORIES;
 Donation.UNITS = DONATION_UNITS;
 Donation.STATUSES = DONATION_STATUSES;

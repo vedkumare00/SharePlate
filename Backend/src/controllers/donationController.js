@@ -1,16 +1,19 @@
+
 const mongoose = require("mongoose");
 const Donation = require("../models/Donation");
 
 const ALLOWED_CATEGORIES = Donation.CATEGORIES;
 const ALLOWED_UNITS = Donation.UNITS;
-const MAX_IMAGE_DATA_LENGTH = 3 * 1024 * 1024; // ~2 MB raw image as base64 data URI
+const MAX_IMAGE_DATA_LENGTH = 3 * 1024 * 1024;
 const DATA_IMAGE_REGEX = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
-const isNonEmptyString = (val) => typeof val === "string" && val.trim().length > 0;
+const isNonEmptyString = (val) =>
+    typeof val === "string" && val.trim().length > 0;
 
 const normalizeAllergens = (value) => {
     if (value === undefined || value === null) return [];
     const items = Array.isArray(value) ? value : String(value).split(",");
+
     return items
         .map((item) => (typeof item === "string" ? item.trim() : ""))
         .filter(Boolean)
@@ -20,6 +23,7 @@ const normalizeAllergens = (value) => {
 const validateImageUrl = (value) => {
     if (value === undefined) return { valid: true, value: undefined };
     if (value === null || value === "") return { valid: true, value: "" };
+
     if (typeof value !== "string") {
         return { valid: false, message: "Invalid image format" };
     }
@@ -29,11 +33,19 @@ const validateImageUrl = (value) => {
 
     if (trimmed.startsWith("data:")) {
         if (trimmed.length > MAX_IMAGE_DATA_LENGTH) {
-            return { valid: false, message: "Image is too large. Please upload an image smaller than 2 MB." };
+            return {
+                valid: false,
+                message: "Image is too large. Please upload an image smaller than 2 MB."
+            };
         }
+
         if (!DATA_IMAGE_REGEX.test(trimmed)) {
-            return { valid: false, message: "Unsupported image type. Use JPG, PNG, or WEBP." };
+            return {
+                valid: false,
+                message: "Unsupported image type. Use JPG, PNG, or WEBP."
+            };
         }
+
         return { valid: true, value: trimmed };
     }
 
@@ -71,29 +83,36 @@ const validateDonationInput = (body, existing = null) => {
     }
 
     if (!ALLOWED_CATEGORIES.includes(category)) {
-        return { error: `Invalid category. Allowed values: ${ALLOWED_CATEGORIES.join(", ")}` };
+        return {
+            error: `Invalid category. Allowed values: ${ALLOWED_CATEGORIES.join(", ")}`
+        };
     }
 
     if (!ALLOWED_UNITS.includes(unit)) {
-        return { error: `Invalid unit. Allowed values: ${ALLOWED_UNITS.join(", ")}` };
+        return {
+            error: `Invalid unit. Allowed values: ${ALLOWED_UNITS.join(", ")}`
+        };
     }
 
     const numericQuantity = Number(quantity);
+
     if (!Number.isFinite(numericQuantity) || numericQuantity < 1) {
         return { error: "Quantity must be at least 1" };
     }
 
     const preparationDate = new Date(preparedAt);
+    const expiryDate = new Date(expiresAt);
+
     if (Number.isNaN(preparationDate.getTime())) {
         return { error: "Invalid preparation date" };
     }
 
-    const expiryDate = new Date(expiresAt);
     if (Number.isNaN(expiryDate.getTime())) {
         return { error: "Invalid expiry date" };
     }
 
     const now = new Date();
+
     if (preparationDate > now) {
         return { error: "Preparation date cannot be in the future" };
     }
@@ -111,21 +130,32 @@ const validateDonationInput = (body, existing = null) => {
     }
 
     const storageInstructions =
-        body.storageInstructions !== undefined ? body.storageInstructions : existing?.storageInstructions ?? "";
-    const specialInstructions =
-        body.specialInstructions !== undefined ? body.specialInstructions : existing?.specialInstructions ?? "";
+        body.storageInstructions !== undefined
+            ? body.storageInstructions
+            : existing?.storageInstructions ?? "";
 
-    if (typeof storageInstructions !== "string" || typeof specialInstructions !== "string") {
+    const specialInstructions =
+        body.specialInstructions !== undefined
+            ? body.specialInstructions
+            : existing?.specialInstructions ?? "";
+
+    if (
+        typeof storageInstructions !== "string" ||
+        typeof specialInstructions !== "string"
+    ) {
         return { error: "Storage and special instructions must be text" };
     }
 
     const imageCheck = validateImageUrl(body.imageUrl);
+
     if (!imageCheck.valid) {
         return { error: imageCheck.message };
     }
 
     const allergens =
-        body.allergens !== undefined ? normalizeAllergens(body.allergens) : existing?.allergens ?? [];
+        body.allergens !== undefined
+            ? normalizeAllergens(body.allergens)
+            : existing?.allergens ?? [];
 
     return {
         data: {
@@ -141,12 +171,15 @@ const validateDonationInput = (body, existing = null) => {
             allergens,
             storageInstructions: storageInstructions.trim(),
             specialInstructions: specialInstructions.trim(),
-            imageUrl: imageCheck.value !== undefined ? imageCheck.value : existing?.imageUrl ?? ""
+            imageUrl:
+                imageCheck.value !== undefined
+                    ? imageCheck.value
+                    : existing?.imageUrl ?? ""
         }
     };
 };
 
-// 1. CREATE DONATION (Restaurant only)
+// 1. CREATE DONATION (RESTAURANT)
 const createDonation = async (req, res) => {
     try {
         if (!req.user || !req.user.id) {
@@ -157,6 +190,7 @@ const createDonation = async (req, res) => {
         }
 
         const { error, data } = validateDonationInput(req.body || {});
+
         if (error) {
             return res.status(400).json({
                 success: false,
@@ -191,7 +225,7 @@ const createDonation = async (req, res) => {
     }
 };
 
-// 2. GET RESTAURANT'S OWN DONATIONS (Restaurant only)
+// 2. GET RESTAURANT'S OWN DONATIONS
 const getMyDonations = async (req, res) => {
     try {
         const donations = await Donation.find({
@@ -199,6 +233,7 @@ const getMyDonations = async (req, res) => {
         })
             .select("-imageUrl")
             .populate("acceptedBy", "name email phone address")
+            .populate("assignedVolunteer", "name phone neighborhood travelMode")
             .sort({ createdAt: -1 });
 
         return res.status(200).json({
@@ -208,6 +243,7 @@ const getMyDonations = async (req, res) => {
         });
     } catch (error) {
         console.error("Get my donations error:", error.message);
+
         return res.status(500).json({
             success: false,
             message: "Unable to fetch your donations"
@@ -215,7 +251,7 @@ const getMyDonations = async (req, res) => {
     }
 };
 
-// 3. GET AVAILABLE DONATIONS (NGO only)
+// 3. GET AVAILABLE DONATIONS (NGO)
 const getAvailableDonations = async (req, res) => {
     try {
         const donations = await Donation.find({
@@ -232,6 +268,7 @@ const getAvailableDonations = async (req, res) => {
         });
     } catch (error) {
         console.error("Get available donations error:", error.message);
+
         return res.status(500).json({
             success: false,
             message: "Unable to fetch available donations"
@@ -239,7 +276,7 @@ const getAvailableDonations = async (req, res) => {
     }
 };
 
-// 4. GET NGO'S ACCEPTED/COLLECTED DONATIONS (NGO only)
+// 4. GET NGO'S ACCEPTED/COLLECTED DONATIONS
 const getAcceptedDonations = async (req, res) => {
     try {
         const donations = await Donation.find({
@@ -256,6 +293,7 @@ const getAcceptedDonations = async (req, res) => {
         });
     } catch (error) {
         console.error("Get accepted donations error:", error.message);
+
         return res.status(500).json({
             success: false,
             message: "Unable to fetch accepted donations"
@@ -263,10 +301,11 @@ const getAcceptedDonations = async (req, res) => {
     }
 };
 
-// 5. GET SINGLE DONATION DETAILS (Owner Restaurant, or NGO if Available or accepted by that NGO)
+// 5. GET SINGLE DONATION DETAILS
 const getDonationById = async (req, res) => {
     try {
         const { id } = req.params;
+
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
                 success: false,
@@ -276,7 +315,8 @@ const getDonationById = async (req, res) => {
 
         const donation = await Donation.findById(id)
             .populate("restaurant", "name address phone businessType contactPerson")
-            .populate("acceptedBy", "name address phone contactPerson");
+            .populate("acceptedBy", "name address phone contactPerson")
+            .populate("assignedVolunteer", "name phone neighborhood travelMode");
 
         if (!donation) {
             return res.status(404).json({
@@ -293,8 +333,13 @@ const getDonationById = async (req, res) => {
                 });
             }
         } else if (req.user.role === "ngo") {
-            const isAvailable = donation.status === "Available" && donation.expiresAt > new Date();
-            const isAcceptedByThisNgo = donation.acceptedBy?._id?.toString() === req.user.id;
+            const isAvailable =
+                donation.status === "Available" &&
+                donation.expiresAt > new Date();
+
+            const isAcceptedByThisNgo =
+                donation.acceptedBy?._id?.toString() === req.user.id;
+
             if (!isAvailable && !isAcceptedByThisNgo) {
                 return res.status(403).json({
                     success: false,
@@ -314,6 +359,7 @@ const getDonationById = async (req, res) => {
         });
     } catch (error) {
         console.error("Get donation by ID error:", error.message);
+
         return res.status(500).json({
             success: false,
             message: "Unable to fetch donation details"
@@ -321,10 +367,11 @@ const getDonationById = async (req, res) => {
     }
 };
 
-// 6. UPDATE DONATION (Owning Restaurant only, while Available)
+// 6. UPDATE DONATION (OWNING RESTAURANT ONLY)
 const updateDonation = async (req, res) => {
     try {
         const { id } = req.params;
+
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
                 success: false,
@@ -333,6 +380,7 @@ const updateDonation = async (req, res) => {
         }
 
         const donation = await Donation.findById(id);
+
         if (!donation) {
             return res.status(404).json({
                 success: false,
@@ -355,6 +403,7 @@ const updateDonation = async (req, res) => {
         }
 
         const { error, data } = validateDonationInput(req.body || {}, donation);
+
         if (error) {
             return res.status(400).json({
                 success: false,
@@ -387,10 +436,11 @@ const updateDonation = async (req, res) => {
     }
 };
 
-// 7. ACCEPT DONATION (NGO only, atomic check on Available & unexpired)
+// 7. ACCEPT DONATION (NGO)
 const acceptDonation = async (req, res) => {
     try {
         const { id } = req.params;
+
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
                 success: false,
@@ -399,6 +449,7 @@ const acceptDonation = async (req, res) => {
         }
 
         const now = new Date();
+
         const donation = await Donation.findOneAndUpdate(
             {
                 _id: id,
@@ -422,6 +473,7 @@ const acceptDonation = async (req, res) => {
 
         if (!donation) {
             const existing = await Donation.findById(id).select("status expiresAt");
+
             if (!existing) {
                 return res.status(404).json({
                     success: false,
@@ -449,6 +501,7 @@ const acceptDonation = async (req, res) => {
         });
     } catch (error) {
         console.error("Accept donation error:", error.message);
+
         return res.status(500).json({
             success: false,
             message: "Unable to accept donation"
@@ -456,10 +509,11 @@ const acceptDonation = async (req, res) => {
     }
 };
 
-// 8. CANCEL DONATION (Owning Restaurant only, while Available)
+// 8. CANCEL DONATION (RESTAURANT)
 const cancelDonation = async (req, res) => {
     try {
         const { id } = req.params;
+
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
                 success: false,
@@ -468,6 +522,7 @@ const cancelDonation = async (req, res) => {
         }
 
         const donation = await Donation.findById(id);
+
         if (!donation) {
             return res.status(404).json({
                 success: false,
@@ -499,6 +554,7 @@ const cancelDonation = async (req, res) => {
         });
     } catch (error) {
         console.error("Cancel donation error:", error.message);
+
         return res.status(500).json({
             success: false,
             message: "Unable to cancel donation"
@@ -506,10 +562,11 @@ const cancelDonation = async (req, res) => {
     }
 };
 
-// 9. MARK DONATION COLLECTED (Accepting NGO only, while Accepted)
+// 9. MARK DONATION COLLECTED (NGO)
 const collectDonation = async (req, res) => {
     try {
         const { id } = req.params;
+
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
                 success: false,
@@ -518,6 +575,7 @@ const collectDonation = async (req, res) => {
         }
 
         const donation = await Donation.findById(id);
+
         if (!donation) {
             return res.status(404).json({
                 success: false,
@@ -553,9 +611,224 @@ const collectDonation = async (req, res) => {
         });
     } catch (error) {
         console.error("Collect donation error:", error.message);
+
         return res.status(500).json({
             success: false,
             message: "Unable to mark donation as collected"
+        });
+    }
+};
+
+// 10. GET AVAILABLE DELIVERY TASKS (VOLUNTEER)
+const getAvailableVolunteerTasks = async (req, res) => {
+    try {
+        const tasks = await Donation.find({
+            status: "Accepted",
+            assignedVolunteer: null,
+            expiresAt: { $gt: new Date() }
+        })
+            .populate("restaurant", "name phone address")
+            .populate("acceptedBy", "name phone address")
+            .sort({ createdAt: -1 });
+
+        return res.status(200).json({
+            success: true,
+            count: tasks.length,
+            tasks
+        });
+    } catch (error) {
+        console.error("Available volunteer tasks error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch available delivery tasks"
+        });
+    }
+};
+
+// 11. VOLUNTEER ACCEPTS DELIVERY TASK
+const acceptVolunteerTask = async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid donation ID"
+            });
+        }
+
+        const task = await Donation.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                status: "Accepted",
+                assignedVolunteer: null,
+                expiresAt: { $gt: new Date() }
+            },
+            {
+                $set: {
+                    status: "Assigned",
+                    assignedVolunteer: req.user.id,
+                    assignedAt: new Date()
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        )
+            .populate("restaurant", "name phone address")
+            .populate("acceptedBy", "name phone address")
+            .populate("assignedVolunteer", "name phone neighborhood travelMode");
+
+        if (!task) {
+            return res.status(409).json({
+                success: false,
+                message: "This task is no longer available. Please refresh."
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Delivery task accepted successfully",
+            task
+        });
+    } catch (error) {
+        console.error("Accept volunteer task error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message || "Unable to accept delivery task"
+        });
+    }
+};
+
+// 12. GET VOLUNTEER'S OWN TASKS
+const getMyVolunteerTasks = async (req, res) => {
+    try {
+        const tasks = await Donation.find({
+            assignedVolunteer: req.user.id
+        })
+            .populate("restaurant", "name phone address")
+            .populate("acceptedBy", "name phone address")
+            .sort({ assignedAt: -1 });
+
+        return res.status(200).json({
+            success: true,
+            count: tasks.length,
+            tasks
+        });
+    } catch (error) {
+        console.error("My volunteer tasks error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch your delivery tasks"
+        });
+    }
+};
+
+// 13. CONFIRM FOOD PICKUP (VOLUNTEER)
+const pickupDonation = async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid donation ID"
+            });
+        }
+
+        const now = new Date();
+
+        const task = await Donation.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                assignedVolunteer: req.user.id,
+                status: "Assigned",
+                expiresAt: { $gt: now }
+            },
+            {
+                $set: {
+                    status: "Collected",
+                    pickedUpAt: now,
+                    collectedAt: now
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!task) {
+            return res.status(409).json({
+                success: false,
+                message: "Task not found, not assigned to you, or pickup is not allowed"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Food pickup confirmed successfully",
+            task
+        });
+    } catch (error) {
+        console.error("Pickup donation error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to confirm food pickup"
+        });
+    }
+};
+
+// 14. CONFIRM FOOD DELIVERY (VOLUNTEER)
+const deliverDonation = async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid donation ID"
+            });
+        }
+
+        const task = await Donation.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                assignedVolunteer: req.user.id,
+                status: "Collected"
+            },
+            {
+                $set: {
+                    status: "Delivered",
+                    deliveredAt: new Date()
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        )
+            .populate("restaurant", "name phone address")
+            .populate("acceptedBy", "name phone address")
+            .populate("assignedVolunteer", "name phone");
+
+        if (!task) {
+            return res.status(409).json({
+                success: false,
+                message: "Task not found, not assigned to you, or pickup must be completed first"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Food delivered successfully",
+            task
+        });
+    } catch (error) {
+        console.error("Deliver donation error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to confirm food delivery"
         });
     }
 };
@@ -569,5 +842,10 @@ module.exports = {
     updateDonation,
     acceptDonation,
     cancelDonation,
-    collectDonation
+    collectDonation,
+    getAvailableVolunteerTasks,
+    acceptVolunteerTask,
+    getMyVolunteerTasks,
+    pickupDonation,
+    deliverDonation
 };

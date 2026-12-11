@@ -1,3 +1,4 @@
+
 const express = require("express");
 const router = express.Router();
 
@@ -10,7 +11,12 @@ const {
     updateDonation,
     acceptDonation,
     cancelDonation,
-    collectDonation
+    collectDonation,
+    getAvailableVolunteerTasks,
+    acceptVolunteerTask,
+    getMyVolunteerTasks,
+    pickupDonation,
+    deliverDonation
 } = require("../controllers/donationController");
 
 const {
@@ -18,17 +24,118 @@ const {
     authorizeRoles
 } = require("../middleware/authMiddleware");
 
-// Static routes must precede /:id
-router.post("/", protect, authorizeRoles("restaurant"), createDonation);
-router.get("/my-donations", protect, authorizeRoles("restaurant"), getMyDonations);
-router.get("/available", protect, authorizeRoles("ngo"), getAvailableDonations);
-router.get("/accepted", protect, authorizeRoles("ngo"), getAcceptedDonations);
+// ==========================================
+// RESTAURANT ROUTES
+// ==========================================
 
-// Parameterized routes
-router.get("/:id", protect, authorizeRoles("restaurant", "ngo"), getDonationById);
-router.patch("/:id", protect, authorizeRoles("restaurant"), updateDonation);
-router.patch("/:id/accept", protect, authorizeRoles("ngo"), acceptDonation);
-router.patch("/:id/cancel", protect, authorizeRoles("restaurant"), cancelDonation);
-router.patch("/:id/collect", protect, authorizeRoles("ngo"), collectDonation);
+router.post(
+    "/",
+    protect,
+    authorizeRoles("restaurant"),
+    createDonation
+);
+
+router.get(
+    "/my-donations",
+    protect,
+    authorizeRoles("restaurant"),
+    getMyDonations
+);
+
+router.patch(
+    "/:id",
+    protect,
+    authorizeRoles("restaurant"),
+    updateDonation
+);
+
+router.patch(
+    "/:id/cancel",
+    protect,
+    authorizeRoles("restaurant"),
+    cancelDonation
+);
+
+// ==========================================
+// NGO ROUTES
+// ==========================================
+
+router.get(
+    "/available",
+    protect,
+    authorizeRoles("ngo"),
+    getAvailableDonations
+);
+
+router.get(
+    "/accepted",
+    protect,
+    authorizeRoles("ngo"),
+    getAcceptedDonations
+);
+
+router.patch(
+    "/:id/accept",
+    protect,
+    authorizeRoles("ngo"),
+    acceptDonation
+);
+
+router.patch(
+    "/:id/collect",
+    protect,
+    authorizeRoles("ngo"),
+    collectDonation
+);
+
+// ==========================================
+// VOLUNTEER ROUTES
+// ==========================================
+
+router.get(
+    "/volunteer/available",
+    protect,
+    authorizeRoles("volunteer"),
+    getAvailableVolunteerTasks
+);
+
+router.get(
+    "/volunteer/my-tasks",
+    protect,
+    authorizeRoles("volunteer"),
+    getMyVolunteerTasks
+);
+
+router.patch(
+    "/:id/assign",
+    protect,
+    authorizeRoles("volunteer"),
+    acceptVolunteerTask
+);
+
+router.patch(
+    "/:id/pickup",
+    protect,
+    authorizeRoles("volunteer"),
+    pickupDonation
+);
+
+router.patch(
+    "/:id/deliver",
+    protect,
+    authorizeRoles("volunteer"),
+    deliverDonation
+);
+
+// ==========================================
+// SINGLE DONATION DETAILS
+// ==========================================
+
+router.get(
+    "/:id",
+    protect,
+    authorizeRoles("restaurant", "ngo"),
+    getDonationById
+);
 
 module.exports = router;
