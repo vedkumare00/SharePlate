@@ -55,12 +55,14 @@ export default function NgoHome() {
   );
 
   const stats = useMemo(() => {
-    const acceptedActive = accepted.filter((d) => d.status === "Accepted").length;
-    const collectedCount = accepted.filter((d) => d.status === "Collected").length;
+    const inProgressCount = accepted.filter((d) =>
+      ["Accepted", "Assigned", "Collected"].includes(d.status),
+    ).length;
+    const deliveredCount = accepted.filter((d) => d.status === "Delivered").length;
     return [
       { label: "Available now", value: String(activeAvailable.length), hint: "Open to claim" },
-      { label: "Active claims", value: String(acceptedActive), hint: "Awaiting collection" },
-      { label: "Collected", value: String(collectedCount), hint: "Completed handovers" },
+      { label: "In progress", value: String(inProgressCount), hint: "Accepted, assigned, or picked up" },
+      { label: "Delivered", value: String(deliveredCount), hint: "Completed deliveries" },
       { label: "Total claimed", value: String(accepted.length), hint: "Your organisation" },
     ];
   }, [activeAvailable.length, accepted]);
@@ -68,19 +70,41 @@ export default function NgoHome() {
   const recentActivity = useMemo(() => {
     const events: { id: string; time: string; text: string; sortTs: number }[] = [];
     for (const d of accepted) {
-      if (d.collectedAt) {
+      const volunteer = getDisplayParty(d.assignedVolunteer);
+      const restaurantName = getDisplayParty(d.restaurant)?.name || "Restaurant";
+
+      if (d.deliveredAt) {
+        events.push({
+          id: `${d._id}-delivered`,
+          time: formatDateTime(d.deliveredAt),
+          text: `${volunteer?.name || "Volunteer"} delivered ${d.foodName} from ${restaurantName}.`,
+          sortTs: new Date(d.deliveredAt).getTime(),
+        });
+      }
+      if (d.pickedUpAt || d.collectedAt) {
+        const ts = d.pickedUpAt || d.collectedAt;
         events.push({
           id: `${d._id}-collected`,
-          time: formatDateTime(d.collectedAt),
-          text: `Marked ${d.foodName} from ${getDisplayParty(d.restaurant)?.name || "Restaurant"} as collected.`,
-          sortTs: new Date(d.collectedAt).getTime(),
+          time: formatDateTime(ts),
+          text: volunteer?.name
+            ? `${volunteer.name} picked up ${d.foodName} from ${restaurantName}.`
+            : `Marked ${d.foodName} from ${restaurantName} as collected.`,
+          sortTs: new Date(ts as string).getTime(),
+        });
+      }
+      if (d.assignedAt) {
+        events.push({
+          id: `${d._id}-assigned`,
+          time: formatDateTime(d.assignedAt),
+          text: `${volunteer?.name || "A volunteer"} was assigned to deliver ${d.foodName}.`,
+          sortTs: new Date(d.assignedAt).getTime(),
         });
       }
       if (d.acceptedAt) {
         events.push({
           id: `${d._id}-accepted`,
           time: formatDateTime(d.acceptedAt),
-          text: `Claimed ${d.foodName} (${d.quantity} ${d.unit}) from ${getDisplayParty(d.restaurant)?.name || "Restaurant"}.`,
+          text: `Claimed ${d.foodName} (${d.quantity} ${d.unit}) from ${restaurantName}.`,
           sortTs: new Date(d.acceptedAt).getTime(),
         });
       }

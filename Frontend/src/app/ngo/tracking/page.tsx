@@ -6,6 +6,7 @@ import { PageHead } from "@/components/dashboard-shell";
 import { Badge, Button, EmptyState, SkeletonCards, Toast } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import {
+  NGO_TRACKING_STATUSES,
   formatDateTime,
   getDisplayParty,
   type DonationListResponse,
@@ -13,7 +14,7 @@ import {
   type DonationSingleResponse,
 } from "@/lib/donations";
 
-const stages = ["All", "Accepted", "Collected"] as const;
+const stages = ["All", ...NGO_TRACKING_STATUSES] as const;
 
 export default function TrackingPage() {
   const [stage, setStage] = useState<(typeof stages)[number]>("All");
@@ -78,7 +79,7 @@ export default function TrackingPage() {
       <PageHead
         kicker="Tracking"
         title="From claim to the kitchen door."
-        text="Monitor donations claimed by your organisation and confirm collection once food is picked up."
+        text="Monitor donations claimed by your organisation from acceptance and volunteer assignment through delivery."
       />
 
       <div className="flex gap-2 overflow-auto scrollbar-thin">
@@ -146,6 +147,11 @@ export default function TrackingPage() {
         <div className="mt-5 space-y-3">
           {rows.map((d) => {
             const restaurant = getDisplayParty(d.restaurant);
+            const volunteer = getDisplayParty(d.assignedVolunteer);
+            const stepIndex = NGO_TRACKING_STATUSES.indexOf(
+              d.status as (typeof NGO_TRACKING_STATUSES)[number],
+            );
+
             return (
               <article
                 key={d._id}
@@ -163,6 +169,21 @@ export default function TrackingPage() {
                     </h3>
                     <Badge>{d.status}</Badge>
                   </div>
+
+                  {stepIndex >= 0 && (
+                    <div className="mt-2.5 flex max-w-md gap-1">
+                      {NGO_TRACKING_STATUSES.map((step, idx) => (
+                        <span
+                          key={step}
+                          title={step}
+                          className={`h-1.5 flex-1 rounded-full ${
+                            idx <= stepIndex ? "bg-pine" : "bg-paper-deep"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
+
                   <p className="mt-2 text-sm text-ink-soft">
                     {restaurant?.name || "Restaurant"}
                     {restaurant?.phone ? ` (${restaurant.phone})` : ""} ·{" "}
@@ -172,11 +193,24 @@ export default function TrackingPage() {
                     Pickup: {d.pickupTime} · Expires {formatDateTime(d.expiresAt)} ·{" "}
                     {d.quantity} {d.unit}
                   </p>
-                  {d.collectedAt && (
-                    <p className="mt-1 text-xs text-ink-soft">
-                      Collected on {formatDateTime(d.collectedAt)}
+
+                  {volunteer && (
+                    <p className="mt-1.5 text-sm text-pine">
+                      Volunteer: <span className="font-medium">{volunteer.name}</span>
+                      {volunteer.phone ? ` · ${volunteer.phone}` : ""}
+                      {volunteer.neighborhood ? ` · ${volunteer.neighborhood}` : ""}
+                      {volunteer.travelMode ? ` (${volunteer.travelMode})` : ""}
                     </p>
                   )}
+
+                  <p className="mt-1 text-xs text-ink-soft">
+                    {d.acceptedAt ? `Accepted ${formatDateTime(d.acceptedAt)}` : ""}
+                    {d.assignedAt ? ` · Assigned ${formatDateTime(d.assignedAt)}` : ""}
+                    {(d.pickedUpAt || d.collectedAt)
+                      ? ` · Picked up ${formatDateTime(d.pickedUpAt || d.collectedAt)}`
+                      : ""}
+                    {d.deliveredAt ? ` · Delivered ${formatDateTime(d.deliveredAt)}` : ""}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap gap-2">

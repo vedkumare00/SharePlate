@@ -276,14 +276,15 @@ const getAvailableDonations = async (req, res) => {
     }
 };
 
-// 4. GET NGO'S ACCEPTED/COLLECTED DONATIONS
+// 4. GET NGO'S ACCEPTED/IN-DELIVERY/DELIVERED DONATIONS
 const getAcceptedDonations = async (req, res) => {
     try {
         const donations = await Donation.find({
             acceptedBy: req.user.id,
-            status: { $in: ["Accepted", "Collected"] }
+            status: { $in: ["Accepted", "Assigned", "Collected", "Delivered"] }
         })
             .populate("restaurant", "name address phone businessType contactPerson")
+            .populate("assignedVolunteer", "name phone neighborhood travelMode")
             .sort({ updatedAt: -1 });
 
         return res.status(200).json({

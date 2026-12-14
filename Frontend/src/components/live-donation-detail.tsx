@@ -4,8 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { ApiError, apiFetch } from "@/lib/api";
 import {
+  DONATION_LIFECYCLE_STEPS,
+  NGO_TRACKING_STATUSES,
   formatDateTime,
   getDisplayParty,
+  getEffectiveDonationStatus,
   isDonationExpired,
   type DonationRecord,
   type DonationSingleResponse,
@@ -28,8 +31,16 @@ export function LiveDonationDetail({
 
   const restaurant = getDisplayParty(donation.restaurant);
   const acceptedBy = getDisplayParty(donation.acceptedBy);
+  const volunteer = getDisplayParty(donation.assignedVolunteer);
   const expired = isDonationExpired(donation.expiresAt);
   const isAvailable = donation.status === "Available" && !expired;
+  const effectiveStatus = getEffectiveDonationStatus(donation);
+  const ngoStepIndex = NGO_TRACKING_STATUSES.indexOf(
+    donation.status as (typeof NGO_TRACKING_STATUSES)[number],
+  );
+  const restaurantStepIndex = DONATION_LIFECYCLE_STEPS.indexOf(
+    donation.status as (typeof DONATION_LIFECYCLE_STEPS)[number],
+  );
 
   async function handleAccept() {
     setActionLoading(true);
@@ -108,8 +119,7 @@ export function LiveDonationDetail({
 
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge>{donation.status}</Badge>
-          {donation.status === "Available" && expired && <Badge>Expired</Badge>}
+          <Badge>{effectiveStatus}</Badge>
         </div>
 
         <h1 className="display mt-3 text-4xl sm:text-5xl">{donation.foodName}</h1>
@@ -179,26 +189,137 @@ export function LiveDonationDetail({
           </div>
         </div>
 
-        {(donation.status === "Accepted" || donation.status === "Collected") &&
-          acceptedBy && (
-            <div className="mt-5 rounded-3xl border border-line bg-mist p-4 text-sm">
-              <p className="font-medium text-pine">
-                Accepted by {acceptedBy.name}
+        {mode === "restaurant" && (
+          <div className="mt-5 rounded-3xl border border-line bg-cream p-4 text-sm">
+            <p className="text-xs uppercase tracking-[0.14em] text-ink-soft">
+              Delivery progress
+            </p>
+            {donation.status === "Cancelled" || effectiveStatus === "Expired" ? (
+              <p className="mt-2 text-sm text-danger">
+                {donation.status === "Cancelled"
+                  ? "This donation was cancelled and is no longer active."
+                  : "This donation expired before being accepted or collected."}
               </p>
-              {acceptedBy.phone && (
-                <p className="mt-1 text-pine">Phone: {acceptedBy.phone}</p>
-              )}
-              {acceptedBy.address && (
-                <p className="text-pine">Address: {acceptedBy.address}</p>
-              )}
+            ) : (
+              <ol className="mt-3 grid grid-cols-5 gap-1.5 text-center text-[11px]">
+                {DONATION_LIFECYCLE_STEPS.map((step, i) => (
+                  <li
+                    key={step}
+                    className={`rounded-xl px-1.5 py-2 ${
+                      i <= restaurantStepIndex
+                        ? "bg-pine text-cream"
+                        : "bg-paper text-ink-soft"
+                    }`}
+                  >
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-3 text-xs sm:grid-cols-3">
+              <div>
+                <dt className="text-ink-soft">Posted</dt>
+                <dd className="font-medium">{formatDateTime(donation.createdAt)}</dd>
+              </div>
               {donation.acceptedAt && (
-                <p className="mt-1 text-xs text-pine">
-                  Accepted {formatDateTime(donation.acceptedAt)}
-                  {donation.collectedAt
-                    ? ` · Collected ${formatDateTime(donation.collectedAt)}`
-                    : ""}
-                </p>
+                <div>
+                  <dt className="text-ink-soft">Accepted</dt>
+                  <dd className="font-medium">{formatDateTime(donation.acceptedAt)}</dd>
+                </div>
               )}
+              {donation.assignedAt && (
+                <div>
+                  <dt className="text-ink-soft">Assigned</dt>
+                  <dd className="font-medium">{formatDateTime(donation.assignedAt)}</dd>
+                </div>
+              )}
+              {(donation.pickedUpAt || donation.collectedAt) && (
+                <div>
+                  <dt className="text-ink-soft">
+                    {donation.pickedUpAt ? "Picked up" : "Collected"}
+                  </dt>
+                  <dd className="font-medium">
+                    {formatDateTime(donation.pickedUpAt || donation.collectedAt)}
+                  </dd>
+                </div>
+              )}
+              {donation.deliveredAt && (
+                <div>
+                  <dt className="text-ink-soft">Delivered</dt>
+                  <dd className="font-medium">{formatDateTime(donation.deliveredAt)}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        )}
+
+        {(donation.status === "Accepted" ||
+          donation.status === "Assigned" ||
+          donation.status === "Collected" ||
+          donation.status === "Delivered") &&
+          (acceptedBy || volunteer) && (
+            <div className="mt-5 rounded-3xl border border-line bg-mist p-4 text-sm">
+              {acceptedBy && (
+                <>
+                  <p className="font-medium text-pine">
+                    Accepted by {acceptedBy.name}
+                  </p>
+                  {acceptedBy.phone && (
+                    <p className="mt-1 text-pine">Phone: {acceptedBy.phone}</p>
+                  )}
+                  {acceptedBy.address && (
+                    <p className="text-pine">Address: {acceptedBy.address}</p>
+                  )}
+                </>
+              )}
+
+              {mode === "ngo" && ngoStepIndex >= 0 && (
+                <ol className="mt-3 grid grid-cols-4 gap-1.5 text-center text-[11px]">
+                  {NGO_TRACKING_STATUSES.map((step, i) => (
+                    <li
+                      key={step}
+                      className={`rounded-xl px-2 py-1.5 ${
+                        i <= ngoStepIndex
+                          ? "bg-pine text-cream"
+                          : "bg-cream text-ink-soft"
+                      }`}
+                    >
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {volunteer && (
+                <div className={`${acceptedBy ? "mt-3 border-t border-pine/15 pt-3" : ""} text-pine`}>
+                  <p className="font-medium">
+                    Assigned volunteer: {volunteer.name}
+                  </p>
+                  <p className="mt-0.5 text-xs">
+                    {[
+                      volunteer.phone ? `Phone: ${volunteer.phone}` : null,
+                      volunteer.neighborhood || null,
+                      volunteer.travelMode || null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              )}
+
+              <p className="mt-2 text-xs text-pine">
+                {donation.acceptedAt ? `Accepted ${formatDateTime(donation.acceptedAt)}` : ""}
+                {donation.assignedAt
+                  ? ` · Assigned ${formatDateTime(donation.assignedAt)}`
+                  : ""}
+                {(donation.pickedUpAt || donation.collectedAt)
+                  ? ` · ${donation.pickedUpAt ? "Picked up" : "Collected"} ${formatDateTime(donation.pickedUpAt || donation.collectedAt)}`
+                  : ""}
+                {donation.deliveredAt
+                  ? ` · Delivered ${formatDateTime(donation.deliveredAt)}`
+                  : ""}
+              </p>
             </div>
           )}
 
@@ -232,7 +353,9 @@ export function LiveDonationDetail({
 
           {mode === "ngo" &&
             (donation.status === "Accepted" ||
-              donation.status === "Collected") && (
+              donation.status === "Assigned" ||
+              donation.status === "Collected" ||
+              donation.status === "Delivered") && (
               <Button href="/ngo/tracking" variant="secondary">
                 Track this donation
               </Button>

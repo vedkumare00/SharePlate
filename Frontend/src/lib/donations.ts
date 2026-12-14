@@ -18,13 +18,30 @@ export const DONATION_UNITS = [
 export const DONATION_STATUSES = [
   "Available",
   "Accepted",
+  "Assigned",
   "Collected",
+  "Delivered",
   "Cancelled",
+] as const;
+
+export const DONATION_LIFECYCLE_STEPS = [
+  "Available",
+  "Accepted",
+  "Assigned",
+  "Collected",
+  "Delivered",
+] as const;
+
+export const NGO_TRACKING_STATUSES = [
+  "Accepted",
+  "Assigned",
+  "Collected",
+  "Delivered",
 ] as const;
 
 export type DonationCategory = (typeof DONATION_CATEGORIES)[number];
 export type DonationUnit = (typeof DONATION_UNITS)[number];
-export type DonationStatus = (typeof DONATION_STATUSES)[number];
+export type DonationStatus = (typeof DONATION_STATUSES)[number] | "Expired";
 
 export interface DonationParty {
   _id: string;
@@ -34,6 +51,8 @@ export interface DonationParty {
   address?: string;
   businessType?: string;
   contactPerson?: string;
+  neighborhood?: string;
+  travelMode?: string;
 }
 
 export interface DonationRecord {
@@ -55,7 +74,11 @@ export interface DonationRecord {
   status: DonationStatus | string;
   acceptedBy?: string | DonationParty | null;
   acceptedAt?: string | null;
+  assignedVolunteer?: string | DonationParty | null;
+  assignedAt?: string | null;
   collectedAt?: string | null;
+  pickedUpAt?: string | null;
+  deliveredAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -96,6 +119,15 @@ export function isDonationExpired(expiresAt?: string | null): boolean {
   if (!expiresAt) return false;
   const ts = new Date(expiresAt).getTime();
   return Number.isFinite(ts) && ts <= Date.now();
+}
+
+export function getEffectiveDonationStatus(
+  donation: Pick<DonationRecord, "status" | "expiresAt">,
+): string {
+  if (donation.status === "Available" && isDonationExpired(donation.expiresAt)) {
+    return "Expired";
+  }
+  return donation.status;
 }
 
 export function getDisplayParty(party?: string | DonationParty | null): DonationParty | null {

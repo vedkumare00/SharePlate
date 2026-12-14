@@ -8,12 +8,19 @@ import { ApiError, apiFetch } from "@/lib/api";
 import {
   DONATION_STATUSES,
   formatDateTime,
+  getDisplayParty,
+  getEffectiveDonationStatus,
+  isDonationExpired,
   type DonationListResponse,
   type DonationRecord,
   type DonationStatus,
 } from "@/lib/donations";
 
-const tabs: Array<DonationStatus | "All"> = ["All", ...DONATION_STATUSES];
+const tabs: Array<DonationStatus | "All"> = [
+  "All",
+  ...DONATION_STATUSES,
+  "Expired",
+];
 
 export default function ManageDonations() {
   const [tab, setTab] = useState<(typeof tabs)[number]>("All");
@@ -46,10 +53,14 @@ export default function ManageDonations() {
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return donations.filter((d) => {
-      const matchesTab = tab === "All" || d.status === tab;
+      const effectiveStatus = getEffectiveDonationStatus(d);
+      const matchesTab = tab === "All" || effectiveStatus === tab;
+
+      const ngoName = getDisplayParty(d.acceptedBy)?.name || "";
+      const volName = getDisplayParty(d.assignedVolunteer)?.name || "";
       const matchesQuery =
         !q ||
-        `${d.foodName} ${d.category} ${d.pickupAddress} ${d.description || ""}`
+        `${d.foodName} ${d.category} ${d.pickupAddress} ${d.description || ""} ${ngoName} ${volName}`
           .toLowerCase()
           .includes(q);
       return matchesTab && matchesQuery;
@@ -61,7 +72,7 @@ export default function ManageDonations() {
       <PageHead
         kicker="Donation management"
         title="Every tray, with its status."
-        text="Track your live, accepted, collected, and cancelled food donations."
+        text="Track live, accepted, volunteer-assigned, picked up, delivered, cancelled, and expired food donations."
         action={
           <Link
             href="/restaurant/donations/new"
@@ -91,7 +102,7 @@ export default function ManageDonations() {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search food or category"
+          placeholder="Search food, NGO, or volunteer"
           className="rounded-2xl border border-line bg-cream px-4 py-2.5 text-sm md:w-64"
         />
       </div>
@@ -146,24 +157,35 @@ export default function ManageDonations() {
       {!loading && !error && rows.length > 0 && (
         <>
           <div className="mt-4 space-y-3 md:hidden">
-            {rows.map((d) => (
-              <Link
-                key={d._id}
-                href={`/restaurant/donations/${d._id}`}
-                className="block rounded-3xl border border-line bg-cream p-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-medium">{d.foodName}</p>
-                    <p className="text-xs text-ink-soft">{d.category}</p>
+            {rows.map((d) => {
+              const displayStatus = getEffectiveDonationStatus(d);
+              const ngo = getDisplayParty(d.acceptedBy);
+              const volunteer = getDisplayParty(d.assignedVolunteer);
+              return (
+                <Link
+                  key={d._id}
+                  href={`/restaurant/donations/${d._id}`}
+                  className="block rounded-3xl border border-line bg-cream p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-medium">{d.foodName}</p>
+                      <p className="text-xs text-ink-soft">{d.category}</p>
+                    </div>
+                    <Badge>{displayStatus}</Badge>
                   </div>
-                  <Badge>{d.status}</Badge>
-                </div>
-                <p className="mt-2 text-sm text-ink-soft">
-                  {d.quantity} {d.unit} · {d.pickupTime}
-                </p>
-              </Link>
-            ))}
+                  <p className="mt-2 text-sm text-ink-soft">
+                    {d.quantity} {d.unit} · {d.pickupTime}
+                  </p>
+                  {(ngo || volunteer) && (
+                    <p className="mt-1 text-xs text-pine">
+                      {ngo ? `NGO: ${ngo.name}` : ""}
+                      {volunteer ? ` · Volunteer: ${volunteer.name}` : ""}
+                    </p>
+                  )}
+                </Link>
+              );
+            })}
           </div>
 
           <div className="mt-4 hidden overflow-hidden rounded-[2rem] border border-line bg-cream md:block">
@@ -171,45 +193,71 @@ export default function ManageDonations() {
               <thead className="text-xs uppercase tracking-wider text-ink-soft">
                 <tr>
                   <th className="px-5 py-3 font-medium">Donation</th>
-                  <th className="px-3 py-3 font-medium">Category</th>
                   <th className="px-3 py-3 font-medium">Quantity</th>
                   <th className="px-3 py-3 font-medium">Pickup window</th>
+                  <th className="px-3 py-3 font-medium">NGO &amp; Volunteer</th>
                   <th className="px-3 py-3 font-medium">Expires</th>
                   <th className="px-3 py-3 font-medium">Status</th>
                   <th className="px-5 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((d) => (
-                  <tr key={d._id} className="border-t border-line">
-                    <td className="px-5 py-3 font-medium">{d.foodName}</td>
-                    <td className="px-3 py-3">{d.category}</td>
-                    <td className="px-3 py-3">
-                      {d.quantity} {d.unit}
-                    </td>
-                    <td className="px-3 py-3">{d.pickupTime}</td>
-                    <td className="px-3 py-3">{formatDateTime(d.expiresAt)}</td>
-                    <td className="px-3 py-3">
-                      <Badge>{d.status}</Badge>
-                    </td>
-                    <td className="px-5 py-3">
-                      <Link
-                        href={`/restaurant/donations/${d._id}`}
-                        className="underline"
-                      >
-                        Details
-                      </Link>
-                      {d.status === "Available" && (
+                {rows.map((d) => {
+                  const displayStatus = getEffectiveDonationStatus(d);
+                  const ngo = getDisplayParty(d.acceptedBy);
+                  const volunteer = getDisplayParty(d.assignedVolunteer);
+                  const canEdit =
+                    d.status === "Available" && !isDonationExpired(d.expiresAt);
+                  return (
+                    <tr key={d._id} className="border-t border-line">
+                      <td className="px-5 py-3">
+                        <p className="font-medium">{d.foodName}</p>
+                        <p className="text-xs text-ink-soft">{d.category}</p>
+                      </td>
+                      <td className="px-3 py-3">
+                        {d.quantity} {d.unit}
+                      </td>
+                      <td className="px-3 py-3">{d.pickupTime}</td>
+                      <td className="px-3 py-3 text-xs">
+                        {ngo ? (
+                          <div>
+                            <p className="font-medium text-ink">{ngo.name}</p>
+                            {volunteer ? (
+                              <p className="text-pine">
+                                Vol: {volunteer.name}
+                                {volunteer.phone ? ` · ${volunteer.phone}` : ""}
+                              </p>
+                            ) : (
+                              <p className="text-ink-soft">Awaiting volunteer</p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-ink-soft">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">{formatDateTime(d.expiresAt)}</td>
+                      <td className="px-3 py-3">
+                        <Badge>{displayStatus}</Badge>
+                      </td>
+                      <td className="px-5 py-3">
                         <Link
-                          href={`/restaurant/donations/${d._id}/edit`}
-                          className="ml-3 underline"
+                          href={`/restaurant/donations/${d._id}`}
+                          className="underline"
                         >
-                          Edit
+                          Details
                         </Link>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        {canEdit && (
+                          <Link
+                            href={`/restaurant/donations/${d._id}/edit`}
+                            className="ml-3 underline"
+                          >
+                            Edit
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

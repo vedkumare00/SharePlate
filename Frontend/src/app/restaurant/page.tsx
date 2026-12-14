@@ -11,6 +11,7 @@ import {
   buildMonthlyDonationSeries,
   formatDateTime,
   getDisplayParty,
+  getEffectiveDonationStatus,
   isDonationExpired,
   type DonationListResponse,
   type DonationRecord,
@@ -49,13 +50,41 @@ export default function RestaurantHome() {
       (d) => d.status === "Available" && !isDonationExpired(d.expiresAt),
     ).length;
     const accepted = donations.filter((d) => d.status === "Accepted").length;
+    const assigned = donations.filter((d) => d.status === "Assigned").length;
     const collected = donations.filter((d) => d.status === "Collected").length;
-    return [
-      { label: "Total donations", value: String(total), hint: "All listings" },
-      { label: "Available now", value: String(available), hint: "Open for NGOs" },
-      { label: "Accepted", value: String(accepted), hint: "Claimed by NGO" },
-      { label: "Collected", value: String(collected), hint: "Handed over" },
-    ];
+    const delivered = donations.filter((d) => d.status === "Delivered").length;
+    const cancelled = donations.filter((d) => d.status === "Cancelled").length;
+    const expired = donations.filter(
+      (d) => d.status === "Available" && isDonationExpired(d.expiresAt),
+    ).length;
+    const inProgress = accepted + assigned + collected;
+
+    return {
+      available,
+      inProgress,
+      cards: [
+        {
+          label: "Total donations",
+          value: String(total),
+          hint: `${expired} expired · ${cancelled} cancelled`,
+        },
+        {
+          label: "Available now",
+          value: String(available),
+          hint: "Open for NGOs",
+        },
+        {
+          label: "In progress",
+          value: String(inProgress),
+          hint: `${accepted} accepted · ${assigned} assigned · ${collected} picked up`,
+        },
+        {
+          label: "Delivered",
+          value: String(delivered),
+          hint: "Completed deliveries",
+        },
+      ],
+    };
   }, [donations]);
 
   const monthlySeries = useMemo(
@@ -66,19 +95,41 @@ export default function RestaurantHome() {
   const recentActivity = useMemo(() => {
     const items: { id: string; time: string; text: string; sortTs: number }[] = [];
     for (const d of donations) {
-      if (d.collectedAt) {
+      const ngo = getDisplayParty(d.acceptedBy);
+      const volunteer = getDisplayParty(d.assignedVolunteer);
+
+      if (d.deliveredAt) {
+        items.push({
+          id: `${d._id}-delivered`,
+          time: formatDateTime(d.deliveredAt),
+          text: `${volunteer?.name || "Volunteer"} delivered ${d.foodName}${ngo?.name ? ` to ${ngo.name}` : ""}.`,
+          sortTs: new Date(d.deliveredAt).getTime(),
+        });
+      }
+      if (d.pickedUpAt || d.collectedAt) {
+        const ts = d.pickedUpAt || d.collectedAt;
         items.push({
           id: `${d._id}-collected`,
-          time: formatDateTime(d.collectedAt),
-          text: `${d.foodName} was collected${getDisplayParty(d.acceptedBy)?.name ? ` by ${getDisplayParty(d.acceptedBy)?.name}` : ""}.`,
-          sortTs: new Date(d.collectedAt).getTime(),
+          time: formatDateTime(ts),
+          text: volunteer?.name
+            ? `${volunteer.name} picked up ${d.foodName}.`
+            : `${d.foodName} was collected${ngo?.name ? ` by ${ngo.name}` : ""}.`,
+          sortTs: new Date(ts as string).getTime(),
+        });
+      }
+      if (d.assignedAt) {
+        items.push({
+          id: `${d._id}-assigned`,
+          time: formatDateTime(d.assignedAt),
+          text: `${volunteer?.name || "A volunteer"} accepted pickup for ${d.foodName}.`,
+          sortTs: new Date(d.assignedAt).getTime(),
         });
       }
       if (d.acceptedAt) {
         items.push({
           id: `${d._id}-accepted`,
           time: formatDateTime(d.acceptedAt),
-          text: `${getDisplayParty(d.acceptedBy)?.name || "An NGO"} accepted ${d.foodName}.`,
+          text: `${ngo?.name || "An NGO"} accepted ${d.foodName}.`,
           sortTs: new Date(d.acceptedAt).getTime(),
         });
       }
@@ -88,6 +139,13 @@ export default function RestaurantHome() {
           time: formatDateTime(d.updatedAt),
           text: `${d.foodName} was cancelled.`,
           sortTs: new Date(d.updatedAt).getTime(),
+        });
+      } else if (d.status === "Available" && isDonationExpired(d.expiresAt)) {
+        items.push({
+          id: `${d._id}-expired`,
+          time: formatDateTime(d.expiresAt),
+          text: `${d.foodName} expired before claim.`,
+          sortTs: new Date(d.expiresAt).getTime(),
         });
       }
       items.push({
@@ -102,9 +160,6 @@ export default function RestaurantHome() {
 
   const recentDonations = useMemo(() => donations.slice(0, 5), [donations]);
 
-  const availableCount = stats[1]?.value ?? "0";
-  const acceptedCount = stats[2]?.value ?? "0";
-
   return (
     <div>
       <PageHead
@@ -114,9 +169,9 @@ export default function RestaurantHome() {
             ? "Loading your kitchen overview."
             : donations.length === 0
               ? "Ready when your kitchen has surplus."
-              : `${availableCount} active listing${availableCount === "1" ? "" : "s"} and ${acceptedCount} accepted.`
+              : `${stats.available} open listing${stats.available === 1 ? "" : "s"} and ${stats.inProgress} in progress.`
         }
-        text="Every listing, claim, and handover for your kitchen comes directly from your SharePlate records."
+        text="Every listing, NGO acceptance, volunteer assignment, and handover for your kitchen comes directly from SharePlate records."
         action={
           <Link
             href="/restaurant/donations/new"
@@ -149,7 +204,7 @@ export default function RestaurantHome() {
       {!loading && !error && donations.length > 0 && (
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {stats.map((s) => (
+            {stats.cards.map((s) => (
               <StatCard key={s.label} {...s} />
             ))}
           </div>
@@ -190,30 +245,46 @@ export default function RestaurantHome() {
                     <th className="px-5 py-2 font-medium">Donation</th>
                     <th className="px-3 py-2 font-medium">Quantity</th>
                     <th className="px-3 py-2 font-medium">Pickup window</th>
+                    <th className="px-3 py-2 font-medium">NGO / Volunteer</th>
                     <th className="px-3 py-2 font-medium">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {recentDonations.map((d) => (
-                    <tr key={d._id} className="border-t border-line">
-                      <td className="px-5 py-3">
-                        <Link
-                          href={`/restaurant/donations/${d._id}`}
-                          className="font-medium underline"
-                        >
-                          {d.foodName}
-                        </Link>
-                        <p className="text-xs text-ink-soft">{d.category}</p>
-                      </td>
-                      <td className="px-3 py-3">
-                        {d.quantity} {d.unit}
-                      </td>
-                      <td className="px-3 py-3">{d.pickupTime}</td>
-                      <td className="px-3 py-3">
-                        <Badge>{d.status}</Badge>
-                      </td>
-                    </tr>
-                  ))}
+                  {recentDonations.map((d) => {
+                    const displayStatus = getEffectiveDonationStatus(d);
+                    const ngo = getDisplayParty(d.acceptedBy);
+                    const volunteer = getDisplayParty(d.assignedVolunteer);
+                    return (
+                      <tr key={d._id} className="border-t border-line">
+                        <td className="px-5 py-3">
+                          <Link
+                            href={`/restaurant/donations/${d._id}`}
+                            className="font-medium underline"
+                          >
+                            {d.foodName}
+                          </Link>
+                          <p className="text-xs text-ink-soft">{d.category}</p>
+                        </td>
+                        <td className="px-3 py-3">
+                          {d.quantity} {d.unit}
+                        </td>
+                        <td className="px-3 py-3">{d.pickupTime}</td>
+                        <td className="px-3 py-3 text-xs text-ink-soft">
+                          {ngo ? (
+                            <span>
+                              {ngo.name}
+                              {volunteer ? ` · Vol: ${volunteer.name}` : ""}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <Badge>{displayStatus}</Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
