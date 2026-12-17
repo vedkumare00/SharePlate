@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -6,43 +5,19 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Badge, Button } from "@/components/ui";
 import { NeighborhoodMap } from "@/components/map";
-import { apiFetch } from "@/lib/api";
-
-interface VolunteerTask {
-  _id: string;
-  foodName: string;
-  category: string;
-  description: string;
-  quantity: number;
-  unit: string;
-  pickupAddress: string;
-  pickupTime: string;
-  status: "Assigned" | "Collected" | "Delivered";
-  assignedAt: string | null;
-  pickedUpAt: string | null;
-  deliveredAt: string | null;
-  restaurant?: {
-    name: string;
-    phone: string;
-    address: string;
-  };
-  acceptedBy?: {
-    name: string;
-    phone: string;
-    address: string;
-  };
-}
-
-interface TasksResponse {
-  success: boolean;
-  count: number;
-  tasks: VolunteerTask[];
-}
+import { ApiError, apiFetch } from "@/lib/api";
+import {
+  formatDateTime,
+  getDisplayParty,
+  isDonationBlockedByExpiry,
+  type DonationRecord,
+  type DonationSingleResponse,
+} from "@/lib/donations";
 
 interface TaskActionResponse {
   success: boolean;
   message: string;
-  task: VolunteerTask;
+  task: DonationRecord;
 }
 
 const steps = ["Assigned", "Collected", "Delivered"] as const;
@@ -51,39 +26,45 @@ export default function TaskPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
 
-  const [task, setTask] = useState<VolunteerTask | null>(null);
+  const [task, setTask] = useState<DonationRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [message, setMessage] = useState("");
 
   const fetchTask = useCallback(async () => {
+    if (!id) return;
+
     try {
       setLoading(true);
       setError("");
+      setErrorStatus(null);
 
-      const response = await apiFetch<TasksResponse>(
-        "/api/donations/volunteer/my-tasks"
+      const response = await apiFetch<DonationSingleResponse>(
+        `/api/donations/${id}`,
       );
 
-      const currentTask = (response.tasks || []).find(
-        (item) => item._id === id
-      );
-
-      setTask(currentTask || null);
+      setTask(response.donation || null);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load task details."
-      );
+      if (err instanceof ApiError) {
+        setErrorStatus(err.status);
+        setError(err.message);
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load task details.",
+        );
+      }
+      setTask(null);
     } finally {
       setLoading(false);
     }
   }, [id]);
 
   useEffect(() => {
-    fetchTask();
+    void fetchTask();
   }, [fetchTask]);
 
   const updateTask = async (action: "pickup" | "deliver") => {
@@ -98,16 +79,18 @@ export default function TaskPage() {
         `/api/donations/${task._id}/${action}`,
         {
           method: "PATCH",
-        }
+        },
       );
 
       setTask(response.task);
       setMessage(response.message);
     } catch (err) {
       setError(
-        err instanceof Error
+        err instanceof ApiError
           ? err.message
-          : "Unable to update task."
+          : err instanceof Error
+            ? err.message
+            : "Unable to update task.",
       );
 
       await fetchTask();
@@ -116,37 +99,47 @@ export default function TaskPage() {
     }
   };
 
-  const formatDate = (date: string | null) => {
-    if (!date) return "Not yet recorded";
-
-    return new Date(date).toLocaleString("en-IN", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
-  };
-
   if (loading) {
-    return <p className="p-6">Loading task details...</p>;
+    return (
+      <div className="rounded-3xl border border-line bg-cream p-6 text-sm text-ink-soft">
+        Loading task details...
+      </div>
+    );
   }
 
   if (error && !task) {
+    const isForbidden = errorStatus === 403;
+    const isNotFound = errorStatus === 404 || errorStatus === 400;
+
     return (
-      <div className="rounded-3xl bg-cream p-6">
-        <p className="text-red-600">{error}</p>
-        <button onClick={fetchTask} className="mt-4 underline">
-          Try again
-        </button>
+      <div className="rounded-3xl border border-line bg-cream p-6">
+        <h2 className="font-display text-2xl">
+          {isForbidden
+            ? "Access denied"
+            : isNotFound
+              ? "Assignment not found"
+              : "Could not load assignment"}
+        </h2>
+        <p className="mt-2 text-sm text-danger">{error}</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          {!isForbidden && !isNotFound && (
+            <Button variant="secondary" onClick={fetchTask}>
+              Try again
+            </Button>
+          )}
+          <Button href="/volunteer" variant="ghost">
+            Back to dashboard
+          </Button>
+        </div>
       </div>
     );
   }
 
   if (!task) {
     return (
-      <div className="rounded-3xl bg-cream p-6">
-        <h2 className="font-display text-2xl">
-          Assignment not found
-        </h2>
-        <p className="mt-2 text-ink-soft">
+      <div className="rounded-3xl border border-line bg-cream p-6">
+        <h2 className="font-display text-2xl">Assignment not found</h2>
+        <p className="mt-2 text-sm text-ink-soft">
           This task may not belong to your account.
         </p>
         <Link href="/volunteer" className="mt-4 inline-block underline">
@@ -156,24 +149,32 @@ export default function TaskPage() {
     );
   }
 
-  const currentIndex = steps.indexOf(task.status);
+  const restaurant = getDisplayParty(task.restaurant);
+  const acceptedBy = getDisplayParty(task.acceptedBy);
+  const volunteer = getDisplayParty(task.assignedVolunteer);
+  const expiredBeforePickup = isDonationBlockedByExpiry(task);
+  const currentIndex = steps.indexOf(
+    task.status as (typeof steps)[number],
+  );
   const progress = currentIndex === -1 ? 0 : currentIndex;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_0.8fr]">
       <div>
-        <Badge>{task.status}</Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge>{task.status}</Badge>
+          {expiredBeforePickup && <Badge>Expired</Badge>}
+        </div>
 
-        <h1 className="display mt-3 text-5xl">
-          {task.foodName}
-        </h1>
+        <h1 className="display mt-3 text-5xl">{task.foodName}</h1>
 
         <p className="mt-2 text-ink-soft">
           {task.category} · {task.quantity} {task.unit}
         </p>
 
         <p className="mt-2 text-sm text-ink-soft">
-          Pickup window: {task.pickupTime}
+          Pickup window: {task.pickupTime} · Expires:{" "}
+          {formatDateTime(task.expiresAt)}
         </p>
 
         <ol className="mt-6 grid grid-cols-3 gap-2 text-center text-xs">
@@ -190,6 +191,16 @@ export default function TaskPage() {
             </li>
           ))}
         </ol>
+
+        {expiredBeforePickup && (
+          <div
+            role="alert"
+            className="mt-4 rounded-2xl border border-danger/30 bg-cream p-4 text-sm text-danger"
+          >
+            This donation expired on {formatDateTime(task.expiresAt)} and can no
+            longer be picked up.
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-2xl bg-red-50 p-4 text-sm text-red-700">
@@ -208,15 +219,18 @@ export default function TaskPage() {
             <p className="text-xs uppercase tracking-[0.14em] text-ink-soft">
               Pickup
             </p>
-            <p className="mt-2 font-medium">
-              {task.pickupAddress}
-            </p>
-            <p className="mt-2 text-sm text-ink-soft">
-              {task.restaurant?.name}
-            </p>
-            <p className="text-sm text-ink-soft">
-              {task.restaurant?.phone}
-            </p>
+            <p className="mt-2 font-medium">{task.pickupAddress}</p>
+            {restaurant?.name && (
+              <p className="mt-2 text-sm text-ink-soft">{restaurant.name}</p>
+            )}
+            {restaurant?.phone && (
+              <p className="text-sm text-ink-soft">Phone: {restaurant.phone}</p>
+            )}
+            {restaurant?.contactPerson && (
+              <p className="text-sm text-ink-soft">
+                Contact: {restaurant.contactPerson}
+              </p>
+            )}
           </div>
 
           <div className="rounded-3xl border border-line bg-cream p-4">
@@ -224,27 +238,96 @@ export default function TaskPage() {
               Delivery
             </p>
             <p className="mt-2 font-medium">
-              {task.acceptedBy?.address || "NGO address unavailable"}
+              {acceptedBy?.address || "NGO address unavailable"}
             </p>
-            <p className="mt-2 text-sm text-ink-soft">
-              {task.acceptedBy?.name}
-            </p>
-            <p className="text-sm text-ink-soft">
-              {task.acceptedBy?.phone}
-            </p>
+            {acceptedBy?.name && (
+              <p className="mt-2 text-sm text-ink-soft">{acceptedBy.name}</p>
+            )}
+            {acceptedBy?.phone && (
+              <p className="text-sm text-ink-soft">Phone: {acceptedBy.phone}</p>
+            )}
+            {acceptedBy?.contactPerson && (
+              <p className="text-sm text-ink-soft">
+                Contact: {acceptedBy.contactPerson}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="mt-4 rounded-3xl border border-line bg-paper-deep p-4 text-sm">
-          <p className="font-medium">Food details</p>
-          <p className="mt-1 text-ink-soft">
-            {task.description}
-          </p>
+        <div className="mt-4 space-y-3 rounded-3xl border border-line bg-paper-deep p-4 text-sm">
+          <div>
+            <p className="font-medium">Food details</p>
+            <p className="mt-1 text-ink-soft">
+              {task.description || "No description provided."}
+            </p>
+          </div>
 
-          <div className="mt-4 space-y-2">
-            <p>Assigned: {formatDate(task.assignedAt)}</p>
-            <p>Picked up: {formatDate(task.pickedUpAt)}</p>
-            <p>Delivered: {formatDate(task.deliveredAt)}</p>
+          <div>
+            <p className="font-medium">Allergens</p>
+            <p className="mt-1 text-ink-soft">
+              {task.allergens && task.allergens.length > 0
+                ? task.allergens.join(", ")
+                : "None declared"}
+            </p>
+          </div>
+
+          <div>
+            <p className="font-medium">Storage instructions</p>
+            <p className="mt-1 text-ink-soft">
+              {task.storageInstructions || "None provided"}
+            </p>
+          </div>
+
+          <div>
+            <p className="font-medium">Special instructions</p>
+            <p className="mt-1 text-ink-soft">
+              {task.specialInstructions || "None provided"}
+            </p>
+          </div>
+
+          {volunteer && (
+            <div className="border-t border-line pt-3">
+              <p className="font-medium">Assigned volunteer</p>
+              <p className="mt-1 text-ink-soft">
+                {volunteer.name}
+                {[
+                  volunteer.phone,
+                  volunteer.neighborhood,
+                  volunteer.travelMode,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+                  ? ` · ${[
+                      volunteer.phone,
+                      volunteer.neighborhood,
+                      volunteer.travelMode,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}`
+                  : ""}
+              </p>
+            </div>
+          )}
+
+          <div className="space-y-1 border-t border-line pt-3">
+            <p>
+              Assigned:{" "}
+              {task.assignedAt
+                ? formatDateTime(task.assignedAt)
+                : "Not yet recorded"}
+            </p>
+            <p>
+              Picked up:{" "}
+              {task.pickedUpAt || task.collectedAt
+                ? formatDateTime(task.pickedUpAt || task.collectedAt)
+                : "Not yet recorded"}
+            </p>
+            <p>
+              Delivered:{" "}
+              {task.deliveredAt
+                ? formatDateTime(task.deliveredAt)
+                : "Not yet recorded"}
+            </p>
           </div>
         </div>
 
@@ -252,17 +335,18 @@ export default function TaskPage() {
           {task.status === "Assigned" && (
             <Button
               onClick={() => updateTask("pickup")}
-              disabled={busy}
+              disabled={busy || expiredBeforePickup}
             >
-              {busy ? "Updating..." : "Mark Picked Up"}
+              {busy
+                ? "Updating..."
+                : expiredBeforePickup
+                  ? "Expired"
+                  : "Mark Picked Up"}
             </Button>
           )}
 
           {task.status === "Collected" && (
-            <Button
-              onClick={() => updateTask("deliver")}
-              disabled={busy}
-            >
+            <Button onClick={() => updateTask("deliver")} disabled={busy}>
               {busy ? "Updating..." : "Mark Delivered"}
             </Button>
           )}
@@ -287,7 +371,7 @@ export default function TaskPage() {
       <NeighborhoodMap
         route={{
           pickupAddress: task.pickupAddress,
-          deliveryAddress: task.acceptedBy?.address || "NGO",
+          deliveryAddress: acceptedBy?.address || "NGO",
         }}
       />
     </div>

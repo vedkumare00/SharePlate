@@ -9,6 +9,7 @@ import {
   NGO_TRACKING_STATUSES,
   formatDateTime,
   getDisplayParty,
+  isDonationBlockedByExpiry,
   type DonationListResponse,
   type DonationRecord,
   type DonationSingleResponse,
@@ -148,6 +149,7 @@ export default function TrackingPage() {
           {rows.map((d) => {
             const restaurant = getDisplayParty(d.restaurant);
             const volunteer = getDisplayParty(d.assignedVolunteer);
+            const expiredBeforeCollection = isDonationBlockedByExpiry(d);
             const stepIndex = NGO_TRACKING_STATUSES.indexOf(
               d.status as (typeof NGO_TRACKING_STATUSES)[number],
             );
@@ -168,6 +170,7 @@ export default function TrackingPage() {
                       {d.foodName}
                     </h3>
                     <Badge>{d.status}</Badge>
+                    {expiredBeforeCollection && <Badge>Expired</Badge>}
                   </div>
 
                   {stepIndex >= 0 && (
@@ -190,9 +193,17 @@ export default function TrackingPage() {
                     {d.pickupAddress}
                   </p>
                   <p className="text-sm">
-                    Pickup: {d.pickupTime} · Expires {formatDateTime(d.expiresAt)} ·{" "}
-                    {d.quantity} {d.unit}
+                    Pickup: {d.pickupTime} ·{" "}
+                    <span className={expiredBeforeCollection ? "font-medium text-danger" : undefined}>
+                      Expires {formatDateTime(d.expiresAt)}
+                    </span>{" "}
+                    · {d.quantity} {d.unit}
                   </p>
+                  {expiredBeforeCollection && (
+                    <p className="mt-1 text-xs font-medium text-danger">
+                      Expired before collection — handover disabled.
+                    </p>
+                  )}
 
                   {volunteer && (
                     <p className="mt-1.5 text-sm text-pine">
@@ -217,10 +228,14 @@ export default function TrackingPage() {
                   {d.status === "Accepted" && (
                     <Button
                       variant="pine"
-                      disabled={collectingId === d._id}
+                      disabled={collectingId === d._id || expiredBeforeCollection}
                       onClick={() => handleMarkCollected(d._id)}
                     >
-                      {collectingId === d._id ? "Updating..." : "Mark collected"}
+                      {collectingId === d._id
+                        ? "Updating..."
+                        : expiredBeforeCollection
+                          ? "Expired"
+                          : "Mark collected"}
                     </Button>
                   )}
                   <Link

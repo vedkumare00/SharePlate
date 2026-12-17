@@ -9,6 +9,7 @@ import {
   formatDateTime,
   getDisplayParty,
   getEffectiveDonationStatus,
+  isDonationBlockedByExpiry,
   isDonationExpired,
   type DonationRecord,
   type DonationSingleResponse,
@@ -33,6 +34,7 @@ export function LiveDonationDetail({
   const acceptedBy = getDisplayParty(donation.acceptedBy);
   const volunteer = getDisplayParty(donation.assignedVolunteer);
   const expired = isDonationExpired(donation.expiresAt);
+  const blockedByExpiry = isDonationBlockedByExpiry(donation);
   const isAvailable = donation.status === "Available" && !expired;
   const effectiveStatus = getEffectiveDonationStatus(donation);
   const ngoStepIndex = NGO_TRACKING_STATUSES.indexOf(
@@ -120,6 +122,9 @@ export function LiveDonationDetail({
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{effectiveStatus}</Badge>
+          {blockedByExpiry && effectiveStatus !== "Expired" && (
+            <Badge>Expired</Badge>
+          )}
         </div>
 
         <h1 className="display mt-3 text-4xl sm:text-5xl">{donation.foodName}</h1>
@@ -201,20 +206,27 @@ export function LiveDonationDetail({
                   : "This donation expired before being accepted or collected."}
               </p>
             ) : (
-              <ol className="mt-3 grid grid-cols-5 gap-1.5 text-center text-[11px]">
-                {DONATION_LIFECYCLE_STEPS.map((step, i) => (
-                  <li
-                    key={step}
-                    className={`rounded-xl px-1.5 py-2 ${
-                      i <= restaurantStepIndex
-                        ? "bg-pine text-cream"
-                        : "bg-paper text-ink-soft"
-                    }`}
-                  >
-                    {step}
-                  </li>
-                ))}
-              </ol>
+              <>
+                <ol className="mt-3 grid grid-cols-5 gap-1.5 text-center text-[11px]">
+                  {DONATION_LIFECYCLE_STEPS.map((step, i) => (
+                    <li
+                      key={step}
+                      className={`rounded-xl px-1.5 py-2 ${
+                        i <= restaurantStepIndex
+                          ? "bg-pine text-cream"
+                          : "bg-paper text-ink-soft"
+                      }`}
+                    >
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+                {blockedByExpiry && (
+                  <p className="mt-3 text-sm text-danger">
+                    This donation expired on {formatDateTime(donation.expiresAt)} before pickup was completed.
+                  </p>
+                )}
+              </>
             )}
 
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-3 text-xs sm:grid-cols-3">
@@ -323,6 +335,12 @@ export function LiveDonationDetail({
             </div>
           )}
 
+        {mode === "ngo" && blockedByExpiry && (
+          <p role="alert" className="mt-4 rounded-2xl border border-danger/30 bg-cream p-3 text-sm text-danger">
+            This donation expired on {formatDateTime(donation.expiresAt)} and can no longer be claimed or collected.
+          </p>
+        )}
+
         {actionError && !confirmOpen && (
           <p role="alert" className="mt-4 text-sm text-danger">
             {actionError}
@@ -344,10 +362,14 @@ export function LiveDonationDetail({
           {mode === "ngo" && donation.status === "Accepted" && (
             <Button
               variant="pine"
-              disabled={actionLoading}
+              disabled={actionLoading || expired}
               onClick={handleCollect}
             >
-              {actionLoading ? "Updating..." : "Mark as collected"}
+              {actionLoading
+                ? "Updating..."
+                : expired
+                  ? "Expired"
+                  : "Mark as collected"}
             </Button>
           )}
 
@@ -361,7 +383,7 @@ export function LiveDonationDetail({
               </Button>
             )}
 
-          {mode === "restaurant" && donation.status === "Available" && (
+          {mode === "restaurant" && isAvailable && (
             <>
               <Button
                 href={`/restaurant/donations/${donation._id}/edit`}

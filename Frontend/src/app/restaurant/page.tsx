@@ -12,6 +12,7 @@ import {
   formatDateTime,
   getDisplayParty,
   getEffectiveDonationStatus,
+  isDonationBlockedByExpiry,
   isDonationExpired,
   type DonationListResponse,
   type DonationRecord,
@@ -49,13 +50,17 @@ export default function RestaurantHome() {
     const available = donations.filter(
       (d) => d.status === "Available" && !isDonationExpired(d.expiresAt),
     ).length;
-    const accepted = donations.filter((d) => d.status === "Accepted").length;
-    const assigned = donations.filter((d) => d.status === "Assigned").length;
+    const accepted = donations.filter(
+      (d) => d.status === "Accepted" && !isDonationExpired(d.expiresAt),
+    ).length;
+    const assigned = donations.filter(
+      (d) => d.status === "Assigned" && !isDonationExpired(d.expiresAt),
+    ).length;
     const collected = donations.filter((d) => d.status === "Collected").length;
     const delivered = donations.filter((d) => d.status === "Delivered").length;
     const cancelled = donations.filter((d) => d.status === "Cancelled").length;
-    const expired = donations.filter(
-      (d) => d.status === "Available" && isDonationExpired(d.expiresAt),
+    const expired = donations.filter((d) =>
+      isDonationBlockedByExpiry(d),
     ).length;
     const inProgress = accepted + assigned + collected;
 
@@ -252,6 +257,7 @@ export default function RestaurantHome() {
                 <tbody>
                   {recentDonations.map((d) => {
                     const displayStatus = getEffectiveDonationStatus(d);
+                    const blockedByExpiry = isDonationBlockedByExpiry(d);
                     const ngo = getDisplayParty(d.acceptedBy);
                     const volunteer = getDisplayParty(d.assignedVolunteer);
                     return (
@@ -280,7 +286,12 @@ export default function RestaurantHome() {
                           )}
                         </td>
                         <td className="px-3 py-3">
-                          <Badge>{displayStatus}</Badge>
+                          <div className="flex flex-wrap gap-1">
+                            <Badge>{displayStatus}</Badge>
+                            {blockedByExpiry && displayStatus !== "Expired" && (
+                              <Badge>Expired</Badge>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
+import { isDonationBlockedByExpiry } from "@/lib/donations";
 import { PageHead } from "@/components/dashboard-shell";
 import { Badge, StatCard } from "@/components/ui";
 import { NeighborhoodMap } from "@/components/map";
@@ -189,6 +190,7 @@ export default function VolunteerHome() {
             tasks.map((task) => {
               const statusLabel =
                 task.status === "Collected" ? "Picked Up" : task.status;
+              const expiredBeforePickup = isDonationBlockedByExpiry(task);
 
               return (
                 <Link
@@ -198,7 +200,10 @@ export default function VolunteerHome() {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <p className="font-medium">{task.foodName}</p>
-                    <Badge>{statusLabel}</Badge>
+                    <div className="flex flex-wrap gap-1">
+                      <Badge>{statusLabel}</Badge>
+                      {expiredBeforePickup && <Badge>Expired</Badge>}
+                    </div>
                   </div>
 
                   <div className="mt-3 flex gap-1">
@@ -231,8 +236,14 @@ export default function VolunteerHome() {
                     Restaurant: {getPersonName(task.restaurant)}
                   </p>
                   <p className="mt-1 text-xs text-ink-soft">
-                    Quantity: {task.quantity} {task.unit}
+                    Quantity: {task.quantity} {task.unit} · Expires:{" "}
+                    {formatDate(task.expiresAt)}
                   </p>
+                  {expiredBeforePickup && (
+                    <p className="mt-1 text-xs font-medium text-danger">
+                      Expired before pickup — pickup disabled
+                    </p>
+                  )}
                 </Link>
               );
             })

@@ -10,6 +10,7 @@ import {
   formatDateTime,
   getDisplayParty,
   getEffectiveDonationStatus,
+  isDonationBlockedByExpiry,
   isDonationExpired,
   type DonationListResponse,
   type DonationRecord,
@@ -54,7 +55,11 @@ export default function ManageDonations() {
     const q = query.trim().toLowerCase();
     return donations.filter((d) => {
       const effectiveStatus = getEffectiveDonationStatus(d);
-      const matchesTab = tab === "All" || effectiveStatus === tab;
+      const blockedByExpiry = isDonationBlockedByExpiry(d);
+      const matchesTab =
+        tab === "All" ||
+        effectiveStatus === tab ||
+        (tab === "Expired" && blockedByExpiry);
 
       const ngoName = getDisplayParty(d.acceptedBy)?.name || "";
       const volName = getDisplayParty(d.assignedVolunteer)?.name || "";
@@ -159,6 +164,7 @@ export default function ManageDonations() {
           <div className="mt-4 space-y-3 md:hidden">
             {rows.map((d) => {
               const displayStatus = getEffectiveDonationStatus(d);
+              const blockedByExpiry = isDonationBlockedByExpiry(d);
               const ngo = getDisplayParty(d.acceptedBy);
               const volunteer = getDisplayParty(d.assignedVolunteer);
               return (
@@ -172,7 +178,12 @@ export default function ManageDonations() {
                       <p className="font-medium">{d.foodName}</p>
                       <p className="text-xs text-ink-soft">{d.category}</p>
                     </div>
-                    <Badge>{displayStatus}</Badge>
+                    <div className="flex flex-wrap gap-1">
+                      <Badge>{displayStatus}</Badge>
+                      {blockedByExpiry && displayStatus !== "Expired" && (
+                        <Badge>Expired</Badge>
+                      )}
+                    </div>
                   </div>
                   <p className="mt-2 text-sm text-ink-soft">
                     {d.quantity} {d.unit} · {d.pickupTime}
@@ -204,6 +215,7 @@ export default function ManageDonations() {
               <tbody>
                 {rows.map((d) => {
                   const displayStatus = getEffectiveDonationStatus(d);
+                  const blockedByExpiry = isDonationBlockedByExpiry(d);
                   const ngo = getDisplayParty(d.acceptedBy);
                   const volunteer = getDisplayParty(d.assignedVolunteer);
                   const canEdit =
@@ -237,7 +249,12 @@ export default function ManageDonations() {
                       </td>
                       <td className="px-3 py-3">{formatDateTime(d.expiresAt)}</td>
                       <td className="px-3 py-3">
-                        <Badge>{displayStatus}</Badge>
+                        <div className="flex flex-wrap gap-1">
+                          <Badge>{displayStatus}</Badge>
+                          {blockedByExpiry && displayStatus !== "Expired" && (
+                            <Badge>Expired</Badge>
+                          )}
+                        </div>
                       </td>
                       <td className="px-5 py-3">
                         <Link

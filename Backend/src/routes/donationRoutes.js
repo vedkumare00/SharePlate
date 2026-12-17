@@ -134,7 +134,7 @@ router.patch(
 router.get(
     "/:id",
     protect,
-    authorizeRoles("restaurant", "ngo"),
+    authorizeRoles("restaurant", "ngo", "volunteer"),
     getDonationById
 );
 

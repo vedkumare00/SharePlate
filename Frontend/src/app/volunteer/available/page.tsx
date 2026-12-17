@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { PageHead } from "@/components/dashboard-shell";
 import { apiFetch } from "@/lib/api";
+import { formatDateTime, isDonationExpired } from "@/lib/donations";
 
 interface VolunteerTask {
   _id: string;
@@ -57,7 +58,10 @@ export default function AvailablePage() {
         "/api/donations/volunteer/available"
       );
 
-      setTasks(response.tasks || []);
+      const openTasks = (response.tasks || []).filter(
+        (task) => !isDonationExpired(task.expiresAt)
+      );
+      setTasks(openTasks);
     } catch (err) {
       setError(
         err instanceof Error
@@ -195,7 +199,7 @@ export default function AvailablePage() {
                 </p>
 
                 <p className="mt-1 text-sm text-ink-soft">
-                  Pickup time · {task.pickupTime}
+                  Pickup time · {task.pickupTime} · Expires · {formatDateTime(task.expiresAt)}
                 </p>
 
                 {task.description && (

@@ -6,7 +6,11 @@ import { PageHead } from "@/components/dashboard-shell";
 import { DonationForm } from "@/components/donation-form";
 import { Button } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
-import type { DonationRecord, DonationSingleResponse } from "@/lib/donations";
+import {
+  isDonationExpired,
+  type DonationRecord,
+  type DonationSingleResponse,
+} from "@/lib/donations";
 
 export default function EditDonationPage() {
   const { id } = useParams<{ id: string }>();
@@ -62,13 +66,19 @@ export default function EditDonationPage() {
     );
   }
 
-  if (donation.status !== "Available") {
+  const isExpired = isDonationExpired(donation.expiresAt);
+
+  if (donation.status !== "Available" || isExpired) {
     return (
       <div>
         <PageHead
           kicker="Edit unavailable"
           title={donation.foodName}
-          text={`This donation is currently marked ${donation.status} and can no longer be edited.`}
+          text={
+            isExpired && donation.status === "Available"
+              ? "This donation has expired and can no longer be edited."
+              : `This donation is currently marked ${donation.status} and can no longer be edited.`
+          }
         />
         <Button href={`/restaurant/donations/${donation._id}`} variant="pine">
           Back to details

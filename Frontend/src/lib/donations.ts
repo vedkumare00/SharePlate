@@ -130,6 +130,20 @@ export function getEffectiveDonationStatus(
   return donation.status;
 }
 
+export function isDonationBlockedByExpiry(donation: {
+  status: string;
+  expiresAt?: string | null;
+}): boolean {
+  if (
+    donation.status === "Collected" ||
+    donation.status === "Delivered" ||
+    donation.status === "Cancelled"
+  ) {
+    return false;
+  }
+  return isDonationExpired(donation.expiresAt);
+}
+
 export function getDisplayParty(party?: string | DonationParty | null): DonationParty | null {
   if (!party || typeof party === "string") return null;
   return party;

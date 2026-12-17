@@ -347,6 +347,16 @@ const getDonationById = async (req, res) => {
                     message: "Access denied. This donation is no longer available to your organisation."
                 });
             }
+        } else if (req.user.role === "volunteer") {
+            const isAssignedToVolunteer =
+                donation.assignedVolunteer?._id?.toString() === req.user.id;
+
+            if (!isAssignedToVolunteer) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied. You can only view delivery tasks assigned to you."
+                });
+            }
         } else {
             return res.status(403).json({
                 success: false,
@@ -400,6 +410,13 @@ const updateDonation = async (req, res) => {
             return res.status(409).json({
                 success: false,
                 message: `Cannot edit a donation with status '${donation.status}'. Only Available donations can be edited.`
+            });
+        }
+
+        if (donation.expiresAt <= new Date()) {
+            return res.status(400).json({
+                success: false,
+                message: "Cannot edit an expired donation."
             });
         }
 
@@ -545,6 +562,13 @@ const cancelDonation = async (req, res) => {
             });
         }
 
+        if (donation.expiresAt <= new Date()) {
+            return res.status(400).json({
+                success: false,
+                message: "Cannot cancel an expired donation."
+            });
+        }
+
         donation.status = "Cancelled";
         await donation.save();
 
@@ -575,35 +599,58 @@ const collectDonation = async (req, res) => {
             });
         }
 
-        const donation = await Donation.findById(id);
+        const now = new Date();
+
+        const donation = await Donation.findOneAndUpdate(
+            {
+                _id: id,
+                acceptedBy: req.user.id,
+                status: "Accepted",
+                expiresAt: { $gt: now }
+            },
+            {
+                $set: {
+                    status: "Collected",
+                    collectedAt: now
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        )
+            .populate("restaurant", "name address phone businessType contactPerson")
+            .populate("acceptedBy", "name address phone contactPerson");
 
         if (!donation) {
-            return res.status(404).json({
+            const existing = await Donation.findById(id).select("status acceptedBy expiresAt");
+
+            if (!existing) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Donation not found"
+                });
+            }
+
+            if (!existing.acceptedBy || existing.acceptedBy.toString() !== req.user.id) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied. Only the accepting NGO can mark this donation as collected."
+                });
+            }
+
+            if (existing.status !== "Accepted") {
+                return res.status(409).json({
+                    success: false,
+                    message: `Cannot mark a donation with status '${existing.status}' as collected.`
+                });
+            }
+
+            return res.status(400).json({
                 success: false,
-                message: "Donation not found"
+                message: "This donation has already expired."
             });
         }
-
-        if (!donation.acceptedBy || donation.acceptedBy.toString() !== req.user.id) {
-            return res.status(403).json({
-                success: false,
-                message: "Access denied. Only the accepting NGO can mark this donation as collected."
-            });
-        }
-
-        if (donation.status !== "Accepted") {
-            return res.status(409).json({
-                success: false,
-                message: `Cannot mark a donation with status '${donation.status}' as collected.`
-            });
-        }
-
-        donation.status = "Collected";
-        donation.collectedAt = new Date();
-        await donation.save();
-
-        await donation.populate("restaurant", "name address phone businessType contactPerson");
-        await donation.populate("acceptedBy", "name address phone contactPerson");
 
         return res.status(200).json({
             success: true,
@@ -657,18 +704,20 @@ const acceptVolunteerTask = async (req, res) => {
             });
         }
 
+        const now = new Date();
+
         const task = await Donation.findOneAndUpdate(
             {
                 _id: req.params.id,
                 status: "Accepted",
                 assignedVolunteer: null,
-                expiresAt: { $gt: new Date() }
+                expiresAt: { $gt: now }
             },
             {
                 $set: {
                     status: "Assigned",
                     assignedVolunteer: req.user.id,
-                    assignedAt: new Date()
+                    assignedAt: now
                 }
             },
             {
@@ -681,6 +730,28 @@ const acceptVolunteerTask = async (req, res) => {
             .populate("assignedVolunteer", "name phone neighborhood travelMode");
 
         if (!task) {
+            const existing = await Donation.findById(req.params.id).select(
+                "status assignedVolunteer expiresAt"
+            );
+
+            if (!existing) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Donation not found"
+                });
+            }
+
+            if (
+                existing.status === "Accepted" &&
+                !existing.assignedVolunteer &&
+                existing.expiresAt <= now
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "This donation has already expired."
+                });
+            }
+
             return res.status(409).json({
                 success: false,
                 message: "This task is no longer available. Please refresh."
@@ -757,12 +828,40 @@ const pickupDonation = async (req, res) => {
                 new: true,
                 runValidators: true
             }
-        );
+        )
+            .populate("restaurant", "name phone address")
+            .populate("acceptedBy", "name phone address")
+            .populate("assignedVolunteer", "name phone neighborhood travelMode");
 
         if (!task) {
-            return res.status(409).json({
+            const existing = await Donation.findById(req.params.id).select(
+                "status assignedVolunteer expiresAt"
+            );
+
+            if (!existing) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Donation not found"
+                });
+            }
+
+            if (!existing.assignedVolunteer || existing.assignedVolunteer.toString() !== req.user.id) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied. This task is not assigned to you."
+                });
+            }
+
+            if (existing.status !== "Assigned") {
+                return res.status(409).json({
+                    success: false,
+                    message: `Cannot confirm pickup for a task with status '${existing.status}'.`
+                });
+            }
+
+            return res.status(400).json({
                 success: false,
-                message: "Task not found, not assigned to you, or pickup is not allowed"
+                message: "This donation has already expired and can no longer be picked up."
             });
         }
 
