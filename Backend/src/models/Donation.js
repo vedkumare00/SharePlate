@@ -10,7 +10,13 @@ const DONATION_CATEGORIES = [
     "Other"
 ];
 
-const DONATION_UNITS = ["kg", "grams", "litres", "packets", "plates"];
+const DONATION_UNITS = [
+    "kg",
+    "grams",
+    "litres",
+    "packets",
+    "plates"
+];
 
 const DONATION_STATUSES = [
     "Available",
@@ -26,8 +32,7 @@ const donationSchema = new mongoose.Schema(
         restaurant: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
-            required: true,
-            index: true
+            required: true
         },
 
         foodName: {
@@ -105,12 +110,11 @@ const donationSchema = new mongoose.Schema(
             default: ""
         },
 
-        // Donation and delivery status
+        // Donation status
         status: {
             type: String,
             enum: DONATION_STATUSES,
-            default: "Available",
-            index: true
+            default: "Available"
         },
 
         // NGO acceptance details
@@ -153,11 +157,56 @@ const donationSchema = new mongoose.Schema(
             default: null
         }
     },
-    { timestamps: true }
+    {
+        timestamps: true
+    }
 );
+
+// =====================================
+// DATABASE INDEXES
+// =====================================
+
+// Restaurant: own donations, newest first
+donationSchema.index({
+    restaurant: 1,
+    createdAt: -1
+});
+
+// NGO: available donations, newest first
+donationSchema.index({
+    status: 1,
+    expiresAt: 1,
+    createdAt: -1
+});
+
+// NGO: accepted donations, recently updated first
+donationSchema.index({
+    acceptedBy: 1,
+    status: 1,
+    updatedAt: -1
+});
+
+// Volunteer: available tasks
+donationSchema.index({
+    status: 1,
+    assignedVolunteer: 1,
+    expiresAt: 1,
+    createdAt: -1
+});
+
+// Volunteer: assigned tasks, newest assignment first
+donationSchema.index({
+    assignedVolunteer: 1,
+    assignedAt: -1
+});
+
+// =====================================
+// CREATE DONATION MODEL
+// =====================================
 
 const Donation = mongoose.model("Donation", donationSchema);
 
+// Export allowed values
 Donation.CATEGORIES = DONATION_CATEGORIES;
 Donation.UNITS = DONATION_UNITS;
 Donation.STATUSES = DONATION_STATUSES;
